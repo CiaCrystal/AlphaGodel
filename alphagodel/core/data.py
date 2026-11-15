@@ -6,13 +6,14 @@ INNER : factor_train, factor_valid                 (inner agents, tools, evaluat
 GATE  : + meta_valid                               (significance gate / MetaScorer only)
 FINAL : + final_test (+ test_a / test_b)           (scripts/05_final_test.py only, once)
 
-Owner: P2. ``apply_embargo`` and permission logic implemented & tested; Qlib loading needs a W1 check
-(adjusted prices, NaN handling, constituent history after 2024).
+Owner: P2. Implemented and verified on real Qlib cn_data (2000-01-04 .. 2026-09-30).
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import os
 from enum import Enum
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -73,11 +74,59 @@ def init_qlib(cfg: dict) -> None:
     global _QLIB_READY
     if _QLIB_READY:
         return
+    os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
+    os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
     import qlib
     from qlib.constant import REG_CN
 
-    qlib.init(provider_uri=str(resolve_path(cfg["data"]["provider_uri"])), region=REG_CN)
+    kernels = int(cfg.get("data", {}).get("kernels", 1))
+    mlruns = resolve_path(cfg.get("project", {}).get("runs_dir", "runs")) / "_mlruns"
+    mlruns.mkdir(parents=True, exist_ok=True)
+    exp_manager = {
+        "class": "MLflowExpManager",
+        "module_path": "qlib.workflow.expm",
+        "kwargs": {"uri": str(mlruns), "default_exp_name": "AlphaGodel"},
+    }
+    qlib.init(
+        provider_uri=str(resolve_path(cfg["data"]["provider_uri"])),
+        region=REG_CN,
+        kernels=kernels,
+        exp_manager=exp_manager,
+    )
     _QLIB_READY = True
+
+
+@contextlib.contextmanager
+def _causal_qlib_query():
+    """Clamp Qlib's right-window extension so raw features past ``end_time`` are never read."""
+    from qlib.data.data import Cal, LocalExpressionProvider
+    from qlib.utils import time_to_slc_point
+
+    orig = LocalExpressionProvider.expression
+
+    def _clamped_expression(self, instrument, field, start_time=None, end_time=None, freq="day"):
+        if not self.time2idx:
+            return orig(self, instrument, field, start_time=start_time, end_time=end_time, freq=freq)
+        expression = self.get_expression_instance(field)
+        st = time_to_slc_point(start_time)
+        et = time_to_slc_point(end_time)
+        _, _, start_index, end_index = Cal.locate_index(st, et, freq=freq, future=False)
+        lft_etd, _ = expression.get_extended_window_size()
+        query_start, query_end = max(0, start_index - lft_etd), end_index
+        series = expression.load(instrument, query_start, query_end, freq)
+        try:
+            series = series.astype("float32")
+        except (ValueError, TypeError):
+            pass
+        if not series.empty:
+            series = series.loc[start_index:end_index]
+        return series
+
+    LocalExpressionProvider.expression = _clamped_expression
+    try:
+        yield
+    finally:
+        LocalExpressionProvider.expression = orig
 
 
 class DataAccess:
@@ -97,8 +146,10 @@ class DataAccess:
             cal = self.calendar(raw["factor_train"][0], raw["final_test"][1])
             segs = apply_embargo(raw, cal, int(self.cfg["data"].get("embargo_days", 0)))
             check_no_overlap(segs)
+            ft_start = segs.get("final_test", ("", ""))[0]
             for k, v in self.cfg["data"].get("test_subsegments", {}).items():
-                segs[k] = (v[0], v[1])
+                s0 = max(str(v[0]), ft_start) if ft_start else str(v[0])
+                segs[k] = (s0, str(v[1]))
             self._segments = segs
         return self._segments
 
@@ -128,7 +179,7 @@ class DataAccess:
 
         end = min(end, self.max_visible_date())
         mkt = market or self.market
-        key = hashlib.sha256(json.dumps([sorted(exprs.items()), start, end, mkt]).encode()).hexdigest()[:24]
+        key = hashlib.sha256(json.dumps(["v2", sorted(exprs.items()), start, end, mkt]).encode()).hexdigest()[:24]
         fp = self.cache_dir / f"{key}.parquet"
         if fp.exists():
             return pd.read_parquet(fp)
@@ -137,7 +188,8 @@ class DataAccess:
 
         inst = D.instruments(mkt)
         names, fields = list(exprs.keys()), list(exprs.values())
-        df = D.features(inst, fields, start_time=start, end_time=end, freq="day")
+        with _causal_qlib_query():
+            df = D.features(inst, fields, start_time=start, end_time=end, freq="day")
         df.columns = names
         df = df.swaplevel().sort_index()  # -> (datetime, instrument)
         df.index.names = ["datetime", "instrument"]

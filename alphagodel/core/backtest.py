@@ -1,7 +1,6 @@
 """Qlib portfolio backtest (TopkDropoutStrategy) + financial metrics.
 
-Owner: P2. TODO(P2, W1): verify against Qlib 0.9.7 on the local dataset; compare with the course
-utility ``Qlib/Utils_backtest.py`` for plotting helpers.
+Owner: P2. Verified against Qlib 0.9.7 on the local cn_data dataset.
 """
 from __future__ import annotations
 
@@ -66,9 +65,14 @@ def run_backtest(signal: pd.Series, cfg: dict, start: str, end: str, topk: Optio
     sig = signal.copy()
     if sig.index.names[0] != "datetime":
         sig = sig.swaplevel().sort_index()
+    else:
+        sig = sig.sort_index()
+    sig.index.names = ["datetime", "instrument"]
+    ex_kw = exchange_kwargs(cfg)
+    ex_kw.setdefault("codes", sorted(sig.index.get_level_values("instrument").unique().tolist()))
     strategy = TopkDropoutStrategy(signal=sig.to_frame("score"), topk=topk or b["topk"], n_drop=n_drop or b["n_drop"])
     report, positions = backtest_daily(
         start_time=start, end_time=end, strategy=strategy, account=b["account"],
-        benchmark=benchmark or cfg["data"]["benchmark"], exchange_kwargs=exchange_kwargs(cfg),
+        benchmark=benchmark or cfg["data"]["benchmark"], exchange_kwargs=ex_kw,
     )
     return BacktestResult(report=report, metrics=compute_metrics(report), positions=positions)

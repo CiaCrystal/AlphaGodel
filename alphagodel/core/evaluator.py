@@ -22,19 +22,22 @@ from alphagodel.schemas import FactorCard, FactorReport
 
 # ---------------------------------------------------------------- cross-sectional processing
 def cs_winsorize_mad(s: pd.Series, k: float = 5.0) -> pd.Series:
-    def _f(x):
-        med = x.median()
-        mad = (x - med).abs().median()
-        if not np.isfinite(mad) or mad == 0:
-            return x
-        return x.clip(med - k * 1.4826 * mad, med + k * 1.4826 * mad)
-
-    return s.groupby(level="datetime", group_keys=False).apply(_f)
+    if s.empty:
+        return s
+    s64 = s.astype(float)
+    med = s64.groupby(level="datetime").transform("median")
+    mad = (s64 - med).abs().groupby(level="datetime").transform("median")
+    valid = np.isfinite(mad) & (mad > 0)
+    half = k * 1.4826 * mad
+    return s64.clip(lower=med - half, upper=med + half).where(valid, s64)
 
 
 def cs_zscore(s: pd.Series) -> pd.Series:
-    g = s.groupby(level="datetime")
-    return (s - g.transform("mean")) / g.transform("std").replace(0, np.nan)
+    if s.empty:
+        return s
+    s64 = s.astype(float)
+    g = s64.groupby(level="datetime")
+    return (s64 - g.transform("mean")) / g.transform("std").replace(0, np.nan)
 
 
 def preprocess(s: pd.Series, cfg: dict) -> pd.Series:
@@ -48,15 +51,37 @@ def preprocess(s: pd.Series, cfg: dict) -> pd.Series:
 
 
 # ---------------------------------------------------------------- IC metrics
+def _row_corr(a: pd.DataFrame, b: pd.DataFrame, min_n: int = 2) -> pd.Series:
+    """Vectorised row-wise Pearson correlation over jointly non-NaN entries."""
+    valid = a.notna() & b.notna()
+    n = valid.sum(axis=1)
+    a_m = a.where(valid)
+    b_m = b.where(valid)
+    non_const = (a_m.max(axis=1) > a_m.min(axis=1)) & (b_m.max(axis=1) > b_m.min(axis=1)) & (n >= min_n)
+    da = a_m.sub(a_m.mean(axis=1), axis=0)
+    db = b_m.sub(b_m.mean(axis=1), axis=0)
+    den = np.sqrt((da * da).sum(axis=1, min_count=1) * (db * db).sum(axis=1, min_count=1))
+    return (da * db).sum(axis=1, min_count=1) / den.where(non_const & (den > 0))
+
+
 def daily_ic(f: pd.Series, y: pd.Series, method: str = "spearman", min_stocks: int = 30) -> pd.Series:
-    df = pd.concat({"f": f, "y": y}, axis=1).dropna()
-    counts = df.groupby(level="datetime").size()
-    df = df[df.index.get_level_values("datetime").isin(counts[counts >= min_stocks].index)]
-    if df.empty:
+    if f.empty or y.empty:
         return pd.Series(dtype=float)
+    fw = f.astype(float).unstack(level=1)
+    yw = y.astype(float).unstack(level=1)
+    fw, yw = fw.align(yw, join="inner")
+    valid = fw.notna() & yw.notna()
+    keep = valid.sum(axis=1) >= min_stocks
+    if not keep.any():
+        return pd.Series(dtype=float)
+    fw = fw.loc[keep].where(valid.loc[keep])
+    yw = yw.loc[keep].where(valid.loc[keep])
     if method == "spearman":
-        df = df.groupby(level="datetime").rank()
-    return df.groupby(level="datetime").apply(lambda x: x["f"].corr(x["y"]))
+        fw = fw.rank(axis=1)
+        yw = yw.rank(axis=1)
+    out = _row_corr(fw, yw, min_n=max(2, min_stocks)).sort_index()
+    out.index.name = "datetime"
+    return out
 
 
 def ic_summary(ic: pd.Series) -> Dict[str, float]:
@@ -76,12 +101,15 @@ def ic_by_year(ic: pd.Series) -> Dict[str, float]:
 
 def factor_autocorr(f: pd.Series, lag: int = 1) -> float:
     """Mean cross-sectional rank autocorrelation between t and t-lag (turnover proxy; high = slow)."""
-    r = f.groupby(level="datetime").rank(pct=True)
-    wide = r.unstack("instrument").sort_index()
-    prev = wide.shift(lag)
-    vals = [wide.iloc[i].corr(prev.iloc[i]) for i in range(lag, len(wide))]
-    vals = [v for v in vals if v == v]
-    return float(np.mean(vals)) if vals else float("nan")
+    if f.empty:
+        return float("nan")
+    wide = f.astype(float).unstack("instrument").sort_index().rank(axis=1, pct=True)
+    if len(wide) <= lag:
+        return float("nan")
+    cur = wide.iloc[lag:]
+    prev = wide.shift(lag).iloc[lag:]
+    corrs = _row_corr(cur, prev, min_n=2).dropna()
+    return float(corrs.mean()) if not corrs.empty else float("nan")
 
 
 def mean_cs_corr(a: pd.Series, b: pd.Series, method: str = "spearman") -> float:
@@ -108,6 +136,7 @@ class Evaluator:
         assert self.data.level == AccessLevel.INNER, "Evaluator must use INNER access"
         self.alpha158 = alpha158_values or {}
         self._label: Dict[str, pd.Series] = {}
+        self._val_cache: Dict[tuple, pd.Series] = {}
 
     def label(self, seg: str) -> pd.Series:
         if seg not in self._label:
@@ -115,7 +144,12 @@ class Evaluator:
         return self._label[seg]
 
     def factor_values(self, expr: str, seg: str) -> pd.Series:
-        return preprocess(self.data.load({"f": expr}, seg)["f"], self.cfg)
+        key = (expr, seg)
+        if key not in self._val_cache:
+            if len(self._val_cache) >= 128:
+                self._val_cache.pop(next(iter(self._val_cache)))
+            self._val_cache[key] = preprocess(self.data.load({"f": expr}, seg)["f"], self.cfg)
+        return self._val_cache[key]
 
     def values_for(self, exprs: Dict[str, str], seg: str = "factor_valid") -> Dict[str, pd.Series]:
         return {k: self.factor_values(v, seg) for k, v in exprs.items()}

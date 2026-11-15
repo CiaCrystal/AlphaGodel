@@ -47,6 +47,8 @@ def train_lgbm(F_train: pd.DataFrame, y_train: pd.Series, F_valid: pd.DataFrame,
     p = dict(params)
     rounds = p.pop("num_boost_round", 1000)
     es = p.pop("early_stopping_rounds", 50)
+    if "subsample" in p and "subsample_freq" not in p and "bagging_freq" not in p:
+        p["subsample_freq"] = 1
     p.setdefault("verbosity", -1)
     tr = pd.concat([F_train, y_train.rename("y")], axis=1).dropna(subset=["y"])
     va = pd.concat([F_valid, y_valid.rename("y")], axis=1).dropna(subset=["y"])

@@ -1,9 +1,10 @@
 """B1 baseline: Alpha158 + LightGBM on the same segments (owner P2).
 
+    python scripts/01_baseline_alpha158.py --eval-segment factor_valid
     python scripts/01_baseline_alpha158.py --eval-segment meta_valid
     python scripts/01_baseline_alpha158.py --eval-segment final_test   # only in W3, together with all methods
 
-TODO(P2, W1): verify handler/model kwargs against Qlib 0.9.7; save predictions to runs/baseline_alpha158/.
+Verified against Qlib 0.9.7; saves predictions and daily backtest report to runs/baseline_alpha158/.
 """
 import argparse
 import sys
@@ -23,24 +24,45 @@ def main():
     args = ap.parse_args()
     cfg = load_config(args.config)
     init_qlib(cfg)
-    level = AccessLevel.FINAL if args.eval_segment in ("final_test", "test_a", "test_b") else AccessLevel.GATE
+    if args.eval_segment == "factor_valid":
+        level = AccessLevel.INNER
+    elif args.eval_segment == "meta_valid":
+        level = AccessLevel.GATE
+    else:
+        level = AccessLevel.FINAL
     segs = DataAccess(cfg, level)
     tr, va, ev = segs.segment("factor_train"), segs.segment("factor_valid"), segs.segment(args.eval_segment)
 
     from qlib.contrib.data.handler import Alpha158
     from qlib.contrib.model.gbdt import LGBModel
     from qlib.data.dataset import DatasetH
+    from qlib.workflow import R
 
-    handler = Alpha158(instruments=cfg["data"]["market"], start_time=tr[0], end_time=ev[1],
-                       fit_start_time=tr[0], fit_end_time=tr[1])
+    handler = Alpha158(
+        instruments=cfg["data"]["market"],
+        start_time=tr[0],
+        end_time=ev[1],
+        fit_start_time=tr[0],
+        fit_end_time=tr[1],
+    )
     ds = DatasetH(handler, segments={"train": tr, "valid": va, "test": ev})
     p = dict(cfg["composite"]["lgbm_params"])
-    model = LGBModel(loss="mse", learning_rate=p["learning_rate"], num_leaves=p["num_leaves"], max_depth=p["max_depth"],
-                     subsample=p["subsample"], colsample_bytree=p["colsample_bytree"], lambda_l1=p["lambda_l1"],
-                     lambda_l2=p["lambda_l2"], num_boost_round=p["num_boost_round"],
-                     early_stopping_rounds=p["early_stopping_rounds"])
-    model.fit(ds)
-    pred = model.predict(ds, segment="test")
+    model = LGBModel(
+        loss="mse",
+        learning_rate=p["learning_rate"],
+        num_leaves=p["num_leaves"],
+        max_depth=p["max_depth"],
+        subsample=p["subsample"],
+        subsample_freq=1,
+        colsample_bytree=p["colsample_bytree"],
+        lambda_l1=p["lambda_l1"],
+        lambda_l2=p["lambda_l2"],
+        num_boost_round=p["num_boost_round"],
+        early_stopping_rounds=p["early_stopping_rounds"],
+    )
+    with R.start(experiment_name="baseline_alpha158", recorder_name=args.eval_segment):
+        model.fit(ds)
+        pred = model.predict(ds, segment="test")
     out = resolve_path("runs/baseline_alpha158")
     out.mkdir(parents=True, exist_ok=True)
     pred.to_frame("score").to_parquet(out / f"pred_{args.eval_segment}.parquet")
