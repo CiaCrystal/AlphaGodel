@@ -1,0 +1,8 @@
+inherit: ../base.yaml
+experiment:
+  name: abl_no_recursion
+  budget_key: abl_no_recursion
+  description: "E3d (P1 priority) - meta/ slots are never editable"
+outer:
+  allow_recursion: false
+  generations: 4

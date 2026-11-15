@@ -1,0 +1,9 @@
+inherit: ../base.yaml
+experiment:
+  name: abl_no_gate
+  budget_key: abl_no_gate
+  description: "E3a - accept any candidate whose paired delta RankIC > 0 (greedy, no significance gate)"
+gate:
+  enabled: false
+outer:
+  generations: 8

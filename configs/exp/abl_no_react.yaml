@@ -1,0 +1,9 @@
+inherit: ../base.yaml
+experiment:
+  name: abl_no_react
+  budget_key: abl_no_react
+  description: "E3c - genome v0 inner loop with a fixed diagnosis report instead of ReAct tool calls"
+  mode: inner_only
+  total_rounds: 40
+inner:
+  enable_react: false

@@ -1,0 +1,9 @@
+inherit: ../base.yaml
+experiment:
+  name: abl_no_debate
+  budget_key: abl_no_debate
+  description: "E3b - genome v0 inner loop without Red-Blue debate (researcher -> engineer directly)"
+  mode: inner_only
+  total_rounds: 40
+inner:
+  enable_debate: false

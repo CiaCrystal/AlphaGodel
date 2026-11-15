@@ -1,0 +1,5 @@
+inherit: ../base.yaml
+experiment:
+  name: main_rsi
+  budget_key: main_rsi
+  description: "E1 - full AlphaGodel: inner Agent Team + outer self-modification with significance gate"

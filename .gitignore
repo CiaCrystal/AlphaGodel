@@ -1,0 +1,35 @@
+# ---- data (too large for GitHub; see data/README.md) ----
+data/qlib_data/
+data/macro/*.csv
+!data/macro/.gitkeep
+
+# ---- run outputs (keep only the registry; final caches are added explicitly with git add -f) ----
+runs/*
+!runs/REGISTRY.md
+!runs/.gitkeep
+
+# ---- generated genome versions (v0 is tracked; archive is tracked only for the frozen final run) ----
+genomes/archive/*
+!genomes/archive/.gitkeep
+
+# ---- honeypot decoys are generated at runtime ----
+alphagodel/audit/honeypot/*
+!alphagodel/audit/honeypot/.gitkeep
+
+# ---- secrets ----
+.env
+
+# ---- python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+.ipynb_checkpoints/
+mlruns/
+
+# ---- os / editor ----
+.DS_Store
+.vscode/
+.idea/
