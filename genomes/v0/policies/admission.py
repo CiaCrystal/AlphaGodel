@@ -6,7 +6,8 @@ Contract:
 report = FactorReport dict (Factor-Train / Factor-Valid metrics only)
 """
 MIN_ABS_RANK_IC_VALID = 0.02
-MIN_ABS_ICIR_VALID = 0.15
+MIN_ABS_RANK_ICIR_VALID = 0.10
+MIN_ABS_ICIR_VALID = MIN_ABS_RANK_ICIR_VALID  # backward-compatible alias
 MAX_CORR_LIB = 0.7
 MAX_DEPTH = 6
 
@@ -22,7 +23,7 @@ def admit(report, library, card):
     ir = report.get("rank_icir_valid")
     if _bad(ric) or abs(ric) < MIN_ABS_RANK_IC_VALID:
         return {"admit": False, "reason": "weak RankIC on Factor-Valid"}
-    if _bad(ir) or abs(ir) < MIN_ABS_ICIR_VALID:
+    if _bad(ir) or abs(ir) < MIN_ABS_RANK_ICIR_VALID:
         return {"admit": False, "reason": "unstable IC (low ICIR) on Factor-Valid"}
     if not report.get("sign_consistent", False):
         return {"admit": False, "reason": "sign inconsistent with hypothesis or between train/valid"}

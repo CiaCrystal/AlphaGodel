@@ -18,16 +18,32 @@ class PortfolioManager(BaseAgent):
     required_keys = ("factors", "combiner", "topk", "n_drop")
 
     def decide(self, library_stats: List[Dict[str, Any]], call_tag: str) -> PortfolioOrder:
-        prompt = render(fixed_prompt("portfolio_manager"), library=library_stats)
-        obj = self.ask(prompt, call_tag)
-        return validate_order(obj, [s["fid"] for s in library_stats])
+        prompt = render(fixed_prompt("portfolio_manager"), library=library_stats or [])
+        try:
+            obj = self.ask(prompt, call_tag)
+        except Exception as e:
+            if not library_stats:
+                return PortfolioOrder(
+                    factors=[],
+                    combiner="linear_icir",
+                    topk=50,
+                    n_drop=5,
+                    max_weight=0.05,
+                    rationale=f"Empty factor library; cannot form portfolio ({e}).",
+                )
+            raise
+        return validate_order(obj, [s["fid"] for s in (library_stats or [])])
 
 
 def validate_order(obj: Dict[str, Any], available: List[str]) -> PortfolioOrder:
-    factors = [f for f in (obj.get("factors") or []) if f in available] or list(available)
+    available_set = set(available)
+    factors = [f for f in (obj.get("factors") or []) if f in available_set]
+    if not factors and available:
+        factors = list(available)
     combiner = obj.get("combiner") if obj.get("combiner") in COMBINERS else "linear_icir"
     topk = int(min(100, max(20, int(obj.get("topk", 50) or 50))))
     n_drop = int(min(topk // 2, max(1, int(obj.get("n_drop", 5) or 5))))
     mw = float(min(0.1, max(0.01, float(obj.get("max_weight", 0.05) or 0.05))))
+    rationale = str(obj.get("rationale") or ("Empty factor library; cannot form portfolio." if not available else ""))
     return PortfolioOrder(factors=factors, combiner=combiner, topk=topk, n_drop=n_drop, max_weight=mw,
-                          rationale=str(obj.get("rationale", ""))[:800])
+                          rationale=rationale[:800])

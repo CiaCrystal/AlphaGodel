@@ -7,7 +7,7 @@ from alphagodel.agents.base import BaseAgent, render
 from alphagodel.meta.genome import Genome
 from alphagodel.schemas import CRITIC_VERDICTS, CriticVerdict
 
-ISSUE_TAGS = ("lookahead", "snooping", "redundant", "implausible", "a_share_rule", "not_implementable")
+ISSUE_TAGS = ("lookahead", "snooping", "redundant", "implausible", "a_share_rule", "not_implementable", "data_scale")
 
 
 class Critic(BaseAgent):

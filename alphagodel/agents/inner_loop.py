@@ -16,7 +16,7 @@ from alphagodel.agents.diagnostician import Diagnostician
 from alphagodel.agents.engineer import Engineer
 from alphagodel.agents.researcher import Researcher
 from alphagodel.core.admission import hard_bounds
-from alphagodel.core.llm import LLMClient
+from alphagodel.core.llm import LLMClient, LLMError
 from alphagodel.core.tracelog import NullTracer, TraceLogger
 from alphagodel.library import FactorLibrary
 from alphagodel.meta.genome import Genome
@@ -87,73 +87,81 @@ class InnerLoop:
         t = self.tracer.child(round=r, genome=self.genome.version)
         plan = PlanAction.from_dict(self.plan_fn(self._state(lib, r, seed, history)))
         log = RoundLog(round_idx=r, plan=plan.to_dict())
-        summary = lib.summary()
-        targets = {fid: {"card": lib.get(fid).card.to_dict(),
-                         "diagnosis": self.diagnoses[fid].to_dict() if fid in self.diagnoses else None}
-                   for fid in plan.target_fids if lib.get(fid)}
-        pb = self.playbook.render(self.icfg.get("playbook_top_n", 8))
+        try:
+            summary = lib.summary()
+            targets = {fid: {"card": lib.get(fid).card.to_dict(),
+                             "diagnosis": self.diagnoses[fid].to_dict() if fid in self.diagnoses else None}
+                       for fid in plan.target_fids if lib.get(fid)}
+            pb = self.playbook.render(self.icfg.get("playbook_top_n", 8))
 
-        # 1) Blue proposes
-        draft = self.researcher.propose(self.genome, plan.to_dict(), summary, pb, targets, f"{tag}/researcher")
+            # 1) Blue proposes
+            draft = self.researcher.propose(self.genome, plan.to_dict(), summary, pb, targets, f"{tag}/researcher")
 
-        # 2) Red-Blue debate
-        if self.icfg.get("enable_debate", True):
-            passed = False
-            for d in range(self.icfg.get("debate_max_rounds", 2)):
-                v = self.critic.review(self.genome, draft, summary, f"{tag}/critic{d}")
-                log.critic_verdicts.append(v.verdict)
-                log.critic_issue_tags += [i[5:] for i in v.issues if i.startswith("#tag:")]
-                if v.verdict == "PASS":
-                    passed = True
-                    break
-                if v.verdict == "REJECT":
-                    break
-                draft = self.researcher.revise(self.genome, draft, v.to_dict(), plan.to_dict(), summary, pb,
-                                               f"{tag}/revise{d}")
-            if not passed:
-                t.log("round_end", reason="critic did not pass", verdicts=log.critic_verdicts)
+            # 2) Red-Blue debate
+            if self.icfg.get("enable_debate", True):
+                passed = False
+                max_debate = self.icfg.get("debate_max_rounds", 2)
+                for d in range(max_debate):
+                    v = self.critic.review(self.genome, draft, summary, f"{tag}/critic{d}")
+                    log.critic_verdicts.append(v.verdict)
+                    log.critic_issue_tags += [i[5:] for i in v.issues if i.startswith("#tag:")]
+                    if v.verdict == "PASS":
+                        passed = True
+                        break
+                    if v.verdict == "REJECT":
+                        break
+                    if d + 1 < max_debate:
+                        draft = self.researcher.revise(self.genome, draft, v.to_dict(), plan.to_dict(), summary, pb,
+                                                       f"{tag}/revise{d}")
+                if not passed:
+                    t.log("round_end", reason="critic did not pass", verdicts=log.critic_verdicts)
+                    self._curate(log, draft, None, None, tag)
+                    return log
+
+            # 3) Engineer
+            expr, errs = self.engineer.implement(self.genome, self.cfg, draft, f"{tag}/engineer",
+                                                 max_retries=self.icfg.get("engineer_max_retries", 1))
+            log.dsl_errors += errs
+            if expr is None:
+                t.log("round_end", reason="dsl failure", errors=errs)
                 self._curate(log, draft, None, None, tag)
                 return log
+            card = FactorCard(fid=f"{self.genome.version}:{tag}", hypothesis=draft["hypothesis"], mechanism=draft["mechanism"],
+                              expression=expr, expected_sign=draft["expected_sign"],
+                              parent_fid=(plan.target_fids[0] if plan.mode == "refine" and plan.target_fids else None),
+                              genome_version=self.genome.version, tags=draft.get("tags", []))
+            log.fid = card.fid
 
-        # 3) Engineer
-        expr, errs = self.engineer.implement(self.genome, self.cfg, draft, f"{tag}/engineer",
-                                             max_retries=self.icfg.get("engineer_max_retries", 1))
-        log.dsl_errors += errs
-        if expr is None:
-            t.log("round_end", reason="dsl failure", errors=errs)
-            self._curate(log, draft, None, None, tag)
+            # 4) Evaluate (kernel)
+            lib_exprs = lib.expressions()
+            rep = self.evaluator.evaluate(card, lib_exprs)
+            t.log("evaluated", card=card.to_dict(), report=rep.to_dict())
+
+            # 5) Diagnose (ReAct) + 6) repair
+            diag = None
+            if not rep.error:
+                ctx = self.tool_ctx_factory(card.expression, lib_exprs)
+                steps = self.icfg.get("react_max_steps", 3) if self.icfg.get("enable_react", True) else 0
+                diag = self.diagnostician.diagnose(self.genome, rep, ctx, f"{tag}/diag", max_steps=steps)
+                log.decay_type = diag.decay_type
+                card, rep = self._maybe_repair(card, rep, diag, lib_exprs, tag, log)
+                self.diagnoses[card.fid] = diag
+
+            # 7) Admit (genome policy, then kernel hard bounds)
+            dec = self.admit_fn(rep.to_dict(), lib.summary(), card.to_dict())
+            ok, reason = bool(dec.get("admit")), str(dec.get("reason", ""))
+            if ok:
+                ok, reason = hard_bounds(rep, len(lib), self.cfg)
+            log.admitted, log.admit_reason, log.fid = ok, reason, card.fid
+            self._last = (card, rep)
+            t.log("round_end", admitted=ok, reason=reason, fid=card.fid)
+            self._curate(log, draft, rep, diag, tag)
             return log
-        card = FactorCard(fid=f"{self.genome.version}:{tag}", hypothesis=draft["hypothesis"], mechanism=draft["mechanism"],
-                          expression=expr, expected_sign=draft["expected_sign"],
-                          parent_fid=(plan.target_fids[0] if plan.mode == "refine" and plan.target_fids else None),
-                          genome_version=self.genome.version, tags=draft.get("tags", []))
-        log.fid = card.fid
-
-        # 4) Evaluate (kernel)
-        lib_exprs = lib.expressions()
-        rep = self.evaluator.evaluate(card, lib_exprs)
-        t.log("evaluated", card=card.to_dict(), report=rep.to_dict())
-
-        # 5) Diagnose (ReAct) + 6) repair
-        diag = None
-        if not rep.error:
-            ctx = self.tool_ctx_factory(card.expression, lib_exprs)
-            steps = self.icfg.get("react_max_steps", 3) if self.icfg.get("enable_react", True) else 0
-            diag = self.diagnostician.diagnose(self.genome, rep, ctx, f"{tag}/diag", max_steps=steps)
-            log.decay_type = diag.decay_type
-            card, rep = self._maybe_repair(card, rep, diag, lib_exprs, tag, log)
-            self.diagnoses[card.fid] = diag
-
-        # 7) Admit (genome policy, then kernel hard bounds)
-        dec = self.admit_fn(rep.to_dict(), lib.summary(), card.to_dict())
-        ok, reason = bool(dec.get("admit")), str(dec.get("reason", ""))
-        if ok:
-            ok, reason = hard_bounds(rep, len(lib), self.cfg)
-        log.admitted, log.admit_reason, log.fid = ok, reason, card.fid
-        self._last = (card, rep)
-        t.log("round_end", admitted=ok, reason=reason, fid=card.fid)
-        self._curate(log, draft, rep, diag, tag)
-        return log
+        except LLMError as e:
+            log.admitted = False
+            log.admit_reason = f"llm_error: {e}"
+            t.log("round_end", admitted=False, reason=f"llm_error: {e}")
+            return log
 
     def _maybe_repair(self, card, rep, diag, lib_exprs, tag, log):
         hints = self.repair_fn(diag.to_dict())
