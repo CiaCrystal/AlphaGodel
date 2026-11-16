@@ -12,7 +12,12 @@ Expected location: `data/qlib_data/cn_data/` (≈ 824 MB)
 | Adjustment convention | `$open/$high/$low/$close/$vwap` are backward-adjusted (`$close = raw_close * $factor`, normalized to `1.0` on each stock's first trading day; `$adjclose / $close = const`). `$volume = raw_lots / $factor`; `$amount` in thousand RMB (`$amount = 0.1 * $vwap * $volume`). No ex-rights cliff on `$close` or `$vwap`. |
 | Missing rates (CSI300) | `1.58%–3.47%` (2012–2014), `3.57%–6.77%` (2015–2018 suspensions), `0.01%–0.26%` (2019–2026; `0.12%/0.17%/0.11%` in 2024/2025/2026, zero contiguous gaps) |
 | Benchmarks | `SH000300`, `SH000905` (`0` NaNs across `2012-01-01` .. `2026-09-30`; `666/666` days since `2024-01-01`) |
-| Origin & version | `chenditc/investment_data` Qlib binary format (copied from course `Qlib/qlib_data/cn_data`, binary snapshot timestamped `2026-10-04`) |
+| Snapshot Identity | SHA-256 fingerprint of `calendars/day.txt` is `941cdb775ed173b1` (keyed in `v3` disk caches). Filesystem mtime `2026-10-04` reflects archive extraction date. |
+
+### 3-Tier Disclosure
+1. **Empirically Verified**: Audited by `python scripts/00_check_data.py`. Confirms first valid close = 1.0, OHLC/VWAP bounds adherence 100%, amount identity deviation <= 2.24e-8, and dual benchmark 3,581 days with 0 NaNs.
+2. **Inferred Format**: Backward-adjusted pricing and volume/amount scaling inferred from internal Qlib binary structure and algebraic relationships.
+3. **Unknown Upstream**: Upstream exchange data collection pipeline and original raw trade logs are not verifiable from local binary files alone.
 
 ### How teammates / TA obtain it
 1. Preferred: get the zipped `cn_data` (`2026-10-04` snapshot) from the team drive and unzip into `data/qlib_data/`.

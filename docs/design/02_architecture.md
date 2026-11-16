@@ -57,6 +57,9 @@ AlphaGodel/
 
 | 接口 | 签名 | 实现位置 |
 |---|---|---|
+| 数据前瞻收益 | `DataAccess.forward_return(h: int, segment: str, market: Optional[str]) -> pd.Series` | `core/data.py`（隔离期缓冲，尾部样本精确对齐） |
+| 基准指数收益 | `DataAccess.benchmark_return(segment: str, benchmark: Optional[str]) -> pd.Series` | `core/data.py`（受限 INNER 访问，日频基准收益） |
+| 标签获取 | `DataAccess.label(segment: str) -> pd.Series` | `core/data.py`（等价于 `forward_return(1, segment)`） |
 | 评估 | `Evaluator.evaluate(card: FactorCard, library_exprs: dict[str,str]) -> FactorReport` | `core/evaluator.py`（离线替身：`synthetic.SyntheticEvaluator`） |
 | Meta-Valid 打分 | `MetaScorer.score(exprs) -> (daily RankIC Series, autocorr)` | `core/composite.py`（离线替身：`synthetic.synthetic_scorer`） |
 | 门控 | `paired_gate(ric_cand, ric_champ, k, ...) -> GateResult` | `core/gate.py` |
@@ -88,6 +91,7 @@ class FactorReport:               # 评估器输出（只含 Factor-Train / Fact
     fid: str
     ic_train: float; icir_train: float; rank_ic_train: float
     ic_valid: float; icir_valid: float; rank_ic_valid: float
+    rank_icir_valid: float        # 日频 RankICIR (未年化，mean/std；年化参考乘以 sqrt(252))
     ic_by_year: dict[int, float]
     autocorr_1d: float            # 换手代理
     max_corr_lib: float           # 与因子库最大相关
@@ -273,15 +277,26 @@ def outer_generation(k, archive, lib_k):
 
 ---
 
-## 6. 组合构建与回测（`core/composite.py`、`core/backtest.py`）
+## 6. 组合构建与回测（`core/composite.py`、`core/backtest.py`、`core/data.py`）
 
 - **合成信号**：
   - 外层门控中统一用线性 ICIR 加权（权重在 Factor-Train 上估计）：速度快、无超参、方差小
   - 最终策略同时报告线性 ICIR 加权和 LightGBM（Factor-Train 训练，Factor-Valid 早停，超参事先固定，不调）
-- **截面处理**：去极值（MAD）→ Z-Score →（可选）对流动性做中性化
-- **标签**：`Ref($close, -2) / Ref($close, -1) - 1`
-- **Qlib 回测**：`TopkDropoutStrategy(topk=50, n_drop=5)`；基准 `SH000300`；`open_cost=0.0005, close_cost=0.0015, min_cost=5`；`limit_threshold=0.095`（涨跌停无法成交）；`deal_price=close`
-- **输出**：年化收益、超额年化、IR、夏普、最大回撤、年化换手、净值曲线（策略 / 基准 / 超额）
+- **截面处理与指标口径**：
+  - 去极值（MAD，k=5.0，缩放因子 1.4826）→ Z-Score 标准化
+  - 指标为日频未年化 RankIC 与 RankICIR（$\text{mean}(RankIC)/\text{std}(RankIC)$）；年化参考换算系数为 $\sqrt{252}$（注意日度自相关使其不等于独立样本 t 统计量）
+- **标签与前瞻收益隔离缓冲**：
+  - 默认标签：$t+1$ 收盘至 $t+2$ 收盘收益率 `Ref($close, -2) / Ref($close, -1) - 1`，等价于 `DataAccess.forward_return(1, segment)`
+  - 内核隔离缓冲机制：标签与前瞻收益仅允许读取至下一活动段开始前的隔离交易日（如 Train 缓冲至 `2020-01-08`，Valid 缓冲至 `2022-01-10`），绝不跨入后续活动区间；超出允许缓冲边界的样本保持 NaN。普通因子表达式读取严格截断于 `min(end, max_visible_date)`
+- **缓存身份与单线程假定**：
+  - 内存缓存键：`(expr, seg, (market, winsorize, mad_k, zscore))`，容量上限 128 FIFO，修改预处理参数立即触发重算
+  - 磁盘缓存键（`v3`）：包含表达式哈希、区间、市场、`provider_uri` 与数据快照指纹（`941cdb775ed173b1`）
+  - 单线程约束：因果读取截断使用进程级 `LocalExpressionProvider.expression` 猴子补丁，AlphaGodel 单进程开发及生产配置固定为 `kernels: 1`
+- **Qlib 回测机制**：
+  - `TopkDropoutStrategy(topk=50, n_drop=5)`；基准 `SH000300`；`open_cost=0.0005, close_cost=0.0015, min_cost=5`；`deal_price=close`
+  - 涨跌停口径：配置 `limit_threshold` 转换为表达式元组 `("Gt(($close/Ref($close, 1)) - 1, 0.095)", "Lt(($close/Ref($close, 1)) - 1, -0.095)")`，基于后复权收益判定涨跌停，消除除权除息机械跳空造成的误判跌停，同时严格保持真实涨跌停与停牌约束
+  - 股票池无幸存者偏差：回测 `codes` 自动保留回测区间内信号出现过的全量历史成分股并集（如 Valid CSI300 历史并集 397 只），避免用当前成分股替代造成回测幸存者偏差
+- **输出**：年化收益、超额年化、IR、夏普、最大回撤、年化换手、相对基准胜率、净值曲线（策略 / 基准 / 超额）
 
 ---
 

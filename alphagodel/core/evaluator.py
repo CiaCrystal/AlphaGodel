@@ -144,7 +144,14 @@ class Evaluator:
         return self._label[seg]
 
     def factor_values(self, expr: str, seg: str) -> pd.Series:
-        key = (expr, seg)
+        ev = self.cfg.get("evaluator", {})
+        prep_fingerprint = (
+            self.data.market,
+            str(ev.get("winsorize", "mad")),
+            float(ev.get("mad_k", 5.0)),
+            bool(ev.get("zscore", True)),
+        )
+        key = (expr, seg, prep_fingerprint)
         if key not in self._val_cache:
             if len(self._val_cache) >= 128:
                 self._val_cache.pop(next(iter(self._val_cache)))

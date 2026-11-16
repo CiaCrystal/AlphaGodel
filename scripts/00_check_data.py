@@ -40,6 +40,85 @@ def main():
         print(f"[{mkt}] end-of-June single-day constituents: {', '.join(counts)}")
         print(f"[{mkt}] post-2024 rebalance dates: {latest_starts}; max_end={raw_inst['end'].max()}")
 
+    # Module 1: First-day close == 1.0 normalization across stocks from diverse listing eras
+    check_stocks = ["SH600000", "SH600519", "SZ000001", "SZ000002", "SZ300750"]
+    df_first = D.features(check_stocks, ["$close"], start_time="2000-01-01", end_time="2026-09-30", freq="day")
+    first_vals = {}
+    for s in check_stocks:
+        s_close = df_first.loc[s]["$close"].dropna()
+        first_dt = s_close.index[0]
+        first_val = float(s_close.iloc[0])
+        first_vals[s] = (str(first_dt.date()), first_val)
+        assert abs(first_val - 1.0) < 1e-6, f"{s} first close is {first_val}, expected 1.0"
+    print("\n[audit module 1: first-day close == 1.0 normalization]")
+    for s, (dt, val) in first_vals.items():
+        print(f"  {s:8s} listing date {dt}: first close = {val:.6f} (PASS)")
+
+    # Module 2: Multi-stock OHLC/VWAP scale consistency
+    df_ohlc = D.features(
+        check_stocks,
+        ["$open", "$high", "$low", "$close", "$vwap", "$adjclose"],
+        start_time="2012-01-01",
+        end_time="2021-12-31",
+        freq="day",
+    )
+    valid_ohlc = (
+        (df_ohlc["$open"] > 0)
+        & (df_ohlc["$high"] > 0)
+        & (df_ohlc["$low"] > 0)
+        & (df_ohlc["$close"] > 0)
+        & (df_ohlc["$vwap"] > 0)
+    )
+    df_v = df_ohlc[valid_ohlc]
+    vwap_in_bounds = (
+        (df_v["$vwap"] >= df_v["$low"] - 1e-4) & (df_v["$vwap"] <= df_v["$high"] + 1e-4)
+    ).mean()
+    ohlc_in_bounds = (
+        (df_v["$high"] >= df_v[["$open", "$close"]].max(axis=1) - 1e-4)
+        & (df_v["$low"] <= df_v[["$open", "$close"]].min(axis=1) + 1e-4)
+    ).mean()
+    assert vwap_in_bounds > 0.9999, f"vwap bounds violation: {vwap_in_bounds}"
+    assert ohlc_in_bounds > 0.9999, f"ohlc bounds violation: {ohlc_in_bounds}"
+    print("\n[audit module 2: OHLC/VWAP scale consistency]")
+    print(f"  low <= vwap <= high adherence: {vwap_in_bounds * 100:.2f}% (PASS)")
+    print(f"  low <= min(O,C) & high >= max(O,C) adherence: {ohlc_in_bounds * 100:.2f}% (PASS)")
+    for s in check_stocks:
+        sub = df_v.loc[s]
+        ratio = sub["$adjclose"] / sub["$close"]
+        assert ratio.std() < 1e-4, f"{s} adjclose/close std is {ratio.std()}"
+        print(f"  {s:8s} adjclose/close ratio mean = {ratio.mean():.4f}, std = {ratio.std():.2e} (constant scale, PASS)")
+
+    # Module 3: Amount algebraic identity amount / (vwap * volume) == 0.1
+    df_amt = D.features(
+        check_stocks,
+        ["$amount", "$vwap", "$volume"],
+        start_time="2012-01-01",
+        end_time="2021-12-31",
+        freq="day",
+    )
+    valid_amt = (df_amt["$volume"] > 0) & (df_amt["$vwap"] > 0) & (df_amt["$amount"] > 0)
+    amt_ratio = (df_amt["$amount"] / (df_amt["$vwap"] * df_amt["$volume"]))[valid_amt]
+    med_ratio = float(amt_ratio.median())
+    max_dev = float((amt_ratio - 0.1).abs().max())
+    assert abs(med_ratio - 0.1) < 1e-6, f"amount ratio median is {med_ratio}"
+    assert max_dev < 1e-5, f"amount ratio max deviation from 0.1 is {max_dev}"
+    print("\n[audit module 3: amount identity amount / (vwap * volume) == 0.1]")
+    print(f"  evaluated valid trading rows: {len(amt_ratio)}")
+    print(f"  median ratio: {med_ratio:.10f}")
+    print(f"  max deviation from 0.1: {max_dev:.2e} (PASS)")
+
+    # Module 4: Dual benchmark (SH000300 & SH000905) completeness across full history (2012-2026)
+    cal_full = D.calendar(start_time="2012-01-01", end_time="2026-09-30", freq="day")
+    benchmarks = ["SH000300", "SH000905"]
+    df_bm = D.features(benchmarks, ["$close"], start_time="2012-01-01", end_time="2026-09-30", freq="day")
+    print(f"\n[audit module 4: dual benchmark completeness (2012-01-01 .. 2026-09-30, {len(cal_full)} days)]")
+    for b in benchmarks:
+        series = df_bm.loc[b]["$close"]
+        nan_cnt = int(series.isna().sum())
+        assert len(series) == len(cal_full), f"{b} row count mismatch: {len(series)} vs {len(cal_full)}"
+        assert nan_cnt == 0, f"{b} contains {nan_cnt} NaNs"
+        print(f"  {b:8s}: total rows = {len(series)}/{len(cal_full)}, NaNs = {nan_cnt} (100% complete, PASS)")
+
     # Adjustment & ex-rights cliff check on SH600519 around 2014-06-25 (10-for-1 bonus + dividend)
     ex = D.features(
         ["SH600519"],

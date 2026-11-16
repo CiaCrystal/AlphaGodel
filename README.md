@@ -60,7 +60,7 @@ python scripts/03_run_rsi.py  --mock --synthetic --generations 2 --run-name demo
 # 4) real runs (lock the kernel first)
 python scripts/build_manifest.py
 python scripts/calibrate_llm_price.py --n 20             # day 1: calibrate price
-python scripts/01_baseline_alpha158.py --eval-segment meta_valid
+python scripts/01_baseline_alpha158.py --eval-segment factor_valid
 python scripts/03_run_rsi.py --config configs/exp/main_rsi.yaml
 python scripts/04_run_ablation.py configs/exp/baseline_fixed_v0.yaml
 ```
@@ -78,17 +78,28 @@ Every LLM response is cached in `runs/<exp>/llm_cache.jsonl`, keyed by prompt an
 | Meta-Valid | 2022-01-01 – 2023-12-31 | significance gate only (scalar to Meta-Agent) |
 | Final-Test | 2024-01-01 – 2026-09-30 (Test-A 2024, Test-B 2025+) | `scripts/05_final_test.py`, once |
 
-Each segment after the first starts 5 trading days late (embargo). Access is enforced by `alphagodel/core/data.py`.
+Each segment after the first starts 5 trading days late (embargo). Access is enforced by `alphagodel/core/data.py`. Kernel-constructed labels and forward returns use a bounded embargo buffer up to the day before the subsequent active segment, preventing tail truncation while strictly eliminating lookahead leakage.
 
 ## Data disclosure
 
-Verified by [00_check_data.py](scripts/00_check_data.py) on `data/qlib_data/cn_data`:
+Systematically audited by [00_check_data.py](scripts/00_check_data.py) on `data/qlib_data/cn_data`:
 
-- **Source & snapshot**: `chenditc/investment_data` Qlib daily binary format (copied from course `Qlib/qlib_data/cn_data`, binary snapshot generated `2026-10-04`), covering `2000-01-04` – `2026-09-30` (`6,482` trading days).
-- **Price & volume adjustment**: `$open`, `$high`, `$low`, `$close`, and `$vwap` are **already backward-adjusted** (`$close = raw_close * $factor`, normalized to `1.0` on each stock's first trading day in the dataset; `$adjclose / $close` is a stock-specific constant, `std ~ 1e-6`). Ex-rights dates (e.g., `SH600519` on `2014-06-25`, `SH600000` on `2017-05-25`) are smooth with no price cliff, and `$vwap` shares the exact same adjusted scale as `$close`. `$volume` is inverse-factor adjusted (`raw_lots / $factor`) and `$amount` is in thousand RMB (`$amount = 0.1 * $vwap * $volume`). Because cross-sectional raw `$close` reflects cumulative return since 2000/IPO rather than nominal share price, factors and labels (`Ref($close, -2) / Ref($close, -1) - 1`) use relative ratios. Note that `$change` (unused in `data.fields`, used by Qlib `Exchange` for `limit_threshold`) reflects raw unadjusted close change.
-- **Constituents**: Point-in-time historical constituent spans (`csi300` = `300` stocks on single trading days across 2012–2026; `csi500` = `500` stocks, `501` on 2024 transition days). Semi-annual rebalances are continuously updated through `2024-06-28`, `2024-12-31`, `2025-06-30`, `2025-12-31`, and `2026-06-30` (`max_end = 2026-09-30`).
-- **Missing rates & post-2024 continuity**: Identical NaN masks across all 7 fields reflect trading suspensions: `1.58%–3.47%` (2012–2014), `3.57%–6.77%` (2015–2018 suspension wave, peak `6.77%` in 2015), and `0.01%–0.26%` after 2019 (`2024: 0.12%`, `2025: 0.17%`, `2026: 0.11%`). All 33 months in `2024-01` – `2026-09` (`666` trading days) are populated with zero contiguous gaps (max monthly NaN `0.93%`).
-- **Benchmarks**: `SH000300` and `SH000905` have `100%` coverage across `2012-01-01` – `2026-09-30` (`3,581/3,581` trading days; `666/666` trading days in `2024-01` – `2026-09`, `0` NaNs).
+### 1. Empirically Verified Facts (Programmatically Asserted)
+- **Calendar & Coverage**: `2000-01-04` .. `2026-09-30` (`6,482` trading days).
+- **First-Day Close Normalization**: The first valid `$close` across representative stocks (`SH600000`, `SH600519`, `SZ000001`, `SZ000002`, `SZ300750`) equals exactly `1.000000`. It represents cumulative backward-adjusted return multiple since first trading date in dataset, not nominal share price.
+- **OHLC / VWAP Scale Consistency**: Strict bounds adherence (`low <= vwap <= high` at `100.00%`, `low <= min(open, close)` and `high >= max(open, close)` at `100.00%`). `$adjclose / $close` is a stock-specific constant scale (sample standard deviation `1.14e-6` to `2.07e-5`).
+- **Amount Identity**: Across all valid trading days, `$amount / ($vwap * $volume)` has a median of `0.1000000015` with maximum deviation from `0.1` of `<= 2.24e-8`.
+- **Constituent Continuity**: Point-in-time CSI300 constituents (`300` per single day, semi-annual rebalance union `308–328`), updated through `2026-06-30`.
+- **Dual Benchmarks**: Both `SH000300` and `SH000905` have complete `100%` daily row coverage across `2012-01-01` .. `2026-09-30` (`3,581/3,581` trading days, `0` NaNs).
+
+### 2. Inferred Format Conventions
+- **Volume & Amount Units**: The algebraic identity `$amount = 0.1 * $vwap * $volume` is consistent with volume being inverse-factor adjusted (`raw_lots / $factor`) and amount being in thousand RMB.
+- **Price Adjustment**: `$open, $high, $low, $close, $vwap` are backward-adjusted; ex-rights dates (e.g. `SH600519` on `2014-06-25`) have continuous backward-adjusted prices without mechanical cliff drops. `$change` stores raw unadjusted price change.
+
+### 3. Unknown Upstream Aspects & Snapshot Identity
+- **Upstream Provenance**: Upstream binary generation pipeline from raw exchanges is not verifiable from local binary files alone.
+- **Timestamp Caveat**: Filesystem timestamp `2026-10-04` is the mtime of unzipped binary files, not cryptographic proof of vendor release date.
+- **Snapshot Identity**: Fixed dataset snapshot identity hash is `941cdb775ed173b1` (derived from `calendars/day.txt` SHA-256), incorporated into `DataAccess` disk cache keys (`v3`).
 
 ## Team
 

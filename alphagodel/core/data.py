@@ -138,6 +138,19 @@ class DataAccess:
         self.market = market or cfg["data"]["market"]
         self.cache_dir = resolve_path(cfg["data"]["cache_dir"])
         self._segments: Optional[Dict[str, Tuple[str, str]]] = None
+        self._snap_id: Optional[str] = None
+
+    def _snapshot_id(self) -> str:
+        if self._snap_id is None:
+            if "snapshot_id" in self.cfg.get("data", {}):
+                self._snap_id = str(self.cfg["data"]["snapshot_id"])
+            else:
+                cal_file = resolve_path(self.cfg["data"]["provider_uri"]) / "calendars" / "day.txt"
+                if cal_file.exists():
+                    self._snap_id = hashlib.sha256(cal_file.read_bytes()).hexdigest()[:16]
+                else:
+                    self._snap_id = "default"
+        return self._snap_id
 
     # ---------------- segments ----------------
     def segments(self) -> Dict[str, Tuple[str, str]]:
@@ -179,7 +192,10 @@ class DataAccess:
 
         end = min(end, self.max_visible_date())
         mkt = market or self.market
-        key = hashlib.sha256(json.dumps(["v2", sorted(exprs.items()), start, end, mkt]).encode()).hexdigest()[:24]
+        provider_uri = str(resolve_path(self.cfg["data"]["provider_uri"]))
+        key = hashlib.sha256(
+            json.dumps(["v3", sorted(exprs.items()), start, end, mkt, provider_uri, self._snapshot_id()]).encode()
+        ).hexdigest()[:24]
         fp = self.cache_dir / f"{key}.parquet"
         if fp.exists():
             return pd.read_parquet(fp)
@@ -197,5 +213,97 @@ class DataAccess:
         df.to_parquet(fp)
         return df
 
-    def label(self, segment: str):
-        return self.load({"label": self.cfg["data"]["label"]}, segment)["label"]
+    def forward_return(self, h: int, segment: str, market: Optional[str] = None) -> pd.Series:
+        """Trusted multi-day forward return with embargo buffer.
+
+        Evaluates (close_{t+h+1} / close_{t+1}) - 1 using prices up to the embargo buffer boundary
+        (the trading day immediately preceding the next active segment). Samples exceeding the buffer
+        evaluate to NaN.
+        """
+        import pandas as pd
+
+        if h < 1:
+            raise ValueError(f"h must be >= 1, got {h}")
+        start, end = self.segment(segment)
+        mkt = market or self.market
+
+        # Determine bounded embargo buffer end
+        buffer_end = end
+        if segment in SEGMENT_ORDER:
+            idx = SEGMENT_ORDER.index(segment)
+            if idx + 1 < len(SEGMENT_ORDER):
+                next_seg = SEGMENT_ORDER[idx + 1]
+                all_segs = self.segments()
+                if next_seg in all_segs:
+                    next_start = all_segs[next_seg][0]
+                    cal = self.calendar(start, next_start)
+                    if next_start in cal:
+                        next_idx = cal.index(next_start)
+                        if next_idx > 0:
+                            buffer_end = cal[next_idx - 1]
+
+        provider_uri = str(resolve_path(self.cfg["data"]["provider_uri"]))
+        key = hashlib.sha256(
+            json.dumps(["v3_fwd", h, segment, start, end, buffer_end, mkt, provider_uri, self._snapshot_id()]).encode()
+        ).hexdigest()[:24]
+        fp = self.cache_dir / f"{key}.parquet"
+        if fp.exists():
+            return pd.read_parquet(fp)["label"]
+
+        init_qlib(self.cfg)
+        from qlib.data import D
+
+        inst = D.instruments(mkt)
+        with _causal_qlib_query():
+            base_df = D.features(inst, ["$close"], start_time=start, end_time=end, freq="day")
+        seg_idx = base_df.swaplevel().sort_index().index
+        inst_list = sorted(seg_idx.get_level_values("instrument").unique().tolist())
+
+        if buffer_end > end:
+            with _causal_qlib_query():
+                buf_df = D.features(inst_list, ["$close"], start_time=start, end_time=buffer_end, freq="day")
+        else:
+            buf_df = base_df
+
+        wide = buf_df["$close"].unstack(level="instrument").sort_index()
+        p_entry = wide.shift(-1)
+        p_exit = wide.shift(-(h + 1))
+        fwd = (p_exit / p_entry - 1.0).astype("float32")
+        try:
+            s = fwd.stack(future_stack=True).reindex(seg_idx).astype("float32")
+        except TypeError:
+            s = fwd.stack(dropna=False).reindex(seg_idx).astype("float32")
+        s.index.names = ["datetime", "instrument"]
+        s.name = "label"
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        s.to_frame("label").to_parquet(fp)
+        return s
+
+    def label(self, segment: str, market: Optional[str] = None) -> pd.Series:
+        return self.forward_return(1, segment, market)
+
+    def benchmark_return(self, segment: str, benchmark: Optional[str] = None) -> pd.Series:
+        """Trusted daily benchmark returns on segment, enforced under current access level."""
+        import pandas as pd
+
+        start, end = self.segment(segment)
+        bm = benchmark or self.cfg["data"].get("benchmark", "SH000300")
+        provider_uri = str(resolve_path(self.cfg["data"]["provider_uri"]))
+        key = hashlib.sha256(
+            json.dumps(["v3_bench", bm, start, end, provider_uri, self._snapshot_id()]).encode()
+        ).hexdigest()[:24]
+        fp = self.cache_dir / f"{key}.parquet"
+        if fp.exists():
+            return pd.read_parquet(fp)["bench"]
+
+        init_qlib(self.cfg)
+        from qlib.data import D
+
+        with _causal_qlib_query():
+            df = D.features([bm], ["$close / Ref($close, 1) - 1"], start_time=start, end_time=end, freq="day")
+        s = df.iloc[:, 0].droplevel("instrument").sort_index().astype("float32")
+        s.index.name = "datetime"
+        s.name = "bench"
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        s.to_frame("bench").to_parquet(fp)
+        return s

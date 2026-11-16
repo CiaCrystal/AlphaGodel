@@ -21,8 +21,14 @@ class BacktestResult:
 
 def exchange_kwargs(cfg: dict) -> Dict[str, Any]:
     b = cfg["backtest"]
+    lt = b["limit_threshold"]
+    if isinstance(lt, (int, float)):
+        th = float(lt)
+        limit_threshold = (f"Gt(($close/Ref($close, 1)) - 1, {th})", f"Lt(($close/Ref($close, 1)) - 1, -{th})")
+    else:
+        limit_threshold = lt
     return {
-        "limit_threshold": b["limit_threshold"],
+        "limit_threshold": limit_threshold,
         "deal_price": b["deal_price"],
         "open_cost": b["open_cost"],
         "close_cost": b["close_cost"],

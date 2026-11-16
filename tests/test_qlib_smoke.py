@@ -87,12 +87,27 @@ def test_dynamic_causality_clean_vs_lookahead(real_cfg, tmp_path):
 
 
 def test_meta_scorer_structure_only(real_cfg):
-    """Verify MetaScorer output shape/index/types ONLY without inspecting Meta-Valid metric values."""
+    """Verify MetaScorer output shape/index/types using synthetic double (zero real meta_valid reads)."""
     from alphagodel.core.composite import MetaScorer
-    from alphagodel.core.data import AccessLevel, DataAccess
+    from alphagodel.core.data import AccessLevel
+    from alphagodel.synthetic import synthetic_series, _SEG_DATES
+
+    class SyntheticGateDataAccess:
+        def __init__(self, cfg):
+            self.cfg = cfg
+            self.level = AccessLevel.GATE
+            self.requested_segments = []
+
+        def load(self, exprs, segment, market=None):
+            self.requested_segments.append(segment)
+            return pd.DataFrame({k: synthetic_series(v, segment) for k, v in exprs.items()})
+
+        def label(self, segment, market=None):
+            return synthetic_series("Ref($close, -2) / Ref($close, -1) - 1", segment)
 
     c = copy.deepcopy(real_cfg)
-    scorer = MetaScorer(c, DataAccess(c, AccessLevel.GATE))
+    fake_data = SyntheticGateDataAccess(c)
+    scorer = MetaScorer(c, fake_data)
     exprs = {
         "f1": "-1 * ($close / Ref($close, 5) - 1)",
         "f2": "-1 * Std($close / Ref($close, 1) - 1, 20)",
@@ -100,8 +115,8 @@ def test_meta_scorer_structure_only(real_cfg):
         "f4": "($close - $vwap) / $vwap",
     }
     ric, ac = scorer.score(exprs)
+    assert fake_data.requested_segments == ["factor_train", "meta_valid"]
     assert isinstance(ric, pd.Series)
-    assert 400 <= len(ric) <= 500
-    assert str(ric.index.min())[:10] >= "2022-01-10"  # 5-day embargo applied
-    assert str(ric.index.max())[:10] <= "2023-12-31"
+    assert len(ric) == len(_SEG_DATES["meta_valid"])
+    assert ric.index.name == "datetime"
     assert isinstance(ac, float) and np.isfinite(ac)

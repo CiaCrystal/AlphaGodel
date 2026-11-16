@@ -1,9 +1,9 @@
-"""B1 baseline: Alpha158 + LightGBM on the same segments (owner P2).
+"""B1 baseline: Alpha158 + LightGBM on Factor-Valid (owner P2).
 
     python scripts/01_baseline_alpha158.py --eval-segment factor_valid
-    python scripts/01_baseline_alpha158.py --eval-segment meta_valid
-    python scripts/01_baseline_alpha158.py --eval-segment final_test   # only in W3, together with all methods
 
+Development CLI is strictly restricted to factor_valid. Restricted segments (meta_valid, final_test)
+are governed under formal lockbox gating after freeze.
 Verified against Qlib 0.9.7; saves predictions and daily backtest report to runs/baseline_alpha158/.
 """
 import argparse
@@ -18,20 +18,24 @@ from alphagodel.core.data import AccessLevel, DataAccess, init_qlib  # noqa: E40
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="Alpha158 + LightGBM baseline on factor_valid")
     ap.add_argument("--config", default="configs/base.yaml")
-    ap.add_argument("--eval-segment", default="meta_valid", choices=["factor_valid", "meta_valid", "final_test", "test_a", "test_b"])
+    ap.add_argument(
+        "--eval-segment",
+        default="factor_valid",
+        choices=["factor_valid", "meta_valid", "final_test", "test_a", "test_b"],
+        help="Evaluation segment (development CLI permits only factor_valid)",
+    )
     args = ap.parse_args()
+    if args.eval_segment != "factor_valid":
+        raise PermissionError(
+            f"Development CLI strictly permits --eval-segment factor_valid; got '{args.eval_segment}'. "
+            f"Restricted segments are governed by formal lockbox gates post-freeze."
+        )
     cfg = load_config(args.config)
     init_qlib(cfg)
-    if args.eval_segment == "factor_valid":
-        level = AccessLevel.INNER
-    elif args.eval_segment == "meta_valid":
-        level = AccessLevel.GATE
-    else:
-        level = AccessLevel.FINAL
-    segs = DataAccess(cfg, level)
-    tr, va, ev = segs.segment("factor_train"), segs.segment("factor_valid"), segs.segment(args.eval_segment)
+    segs = DataAccess(cfg, AccessLevel.INNER)
+    tr, va, ev = segs.segment("factor_train"), segs.segment("factor_valid"), segs.segment("factor_valid")
 
     from qlib.contrib.data.handler import Alpha158
     from qlib.contrib.model.gbdt import LGBModel

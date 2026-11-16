@@ -89,20 +89,21 @@ def main() -> None:
     cfg = load_config(args.config)
 
     cold_times = {}
+    cold_bench_total_s = None
     if args.cold_bench:
         cold_cfg = load_config(args.config)
         cold_dir = resolve_path("runs/_cache/dev_cold_bench")
         if cold_dir.exists():
             shutil.rmtree(cold_dir)
         cold_cfg["data"]["cache_dir"] = "runs/_cache/dev_cold_bench"
+        t_cold_start = time.perf_counter()
         ev_cold = Evaluator(cold_cfg, DataAccess(cold_cfg, AccessLevel.INNER))
-        _ = ev_cold.values_for(REFERENCE_LIBRARY, "factor_valid")
-        _ = ev_cold.label("factor_train")
-        _ = ev_cold.label("factor_valid")
+        # End-to-end cold timing: evaluate cards against reference library without pre-warming
         for card in SANITY_FACTORS:
             t0 = time.perf_counter()
             ev_cold.evaluate(card, library_exprs=REFERENCE_LIBRARY)
             cold_times[card.fid] = time.perf_counter() - t0
+        cold_bench_total_s = time.perf_counter() - t_cold_start
         shutil.rmtree(cold_dir, ignore_errors=True)
 
     data = DataAccess(cfg, AccessLevel.INNER)
@@ -160,6 +161,16 @@ def main() -> None:
     print(f"\n=== 3. Factor-Valid Backtest: rev_5d CS Z-Score ({va_start} .. {va_end}) [time={bt_s:.2f}s, days={len(bt.report)}] ===")
     for k, v in bt.metrics.items():
         print(f"  {k:28s}: {v:+.6f}")
+
+    import resource
+    max_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    rss_mb = max_rss / (1024 * 1024) if sys.platform == "darwin" else max_rss / 1024
+    print(f"\n=== 4. Performance & Memory Summary ===")
+    print(f"  Peak RSS: {rss_mb:.2f} MB")
+    if cold_bench_total_s is not None:
+        print(f"  Total Cold Benchmark Time: {cold_bench_total_s:.2f}s (<30s target: {'PASS' if cold_bench_total_s < 30 else 'FAIL'})")
+    max_warm = max(warm_times.values()) if warm_times else 0.0
+    print(f"  Max Warm Memory Hit Time: {max_warm:.4f}s (<10s target: {'PASS' if max_warm < 10 else 'FAIL'})")
 
 
 if __name__ == "__main__":
