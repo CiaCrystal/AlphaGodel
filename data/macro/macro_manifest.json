@@ -1,0 +1,460 @@
+{
+  "fetched_at": "2026-11-16T21:56:43+08:00",
+  "akshare_version": "1.20.63",
+  "required_series": [
+    "PMI",
+    "M2_YOY",
+    "CPI_YOY",
+    "TSF_INC"
+  ],
+  "status": "complete",
+  "succeeded": {
+    "PMI": {
+      "series": "PMI",
+      "unit": "index",
+      "publication_lag_months": 1,
+      "raw_rows": 226,
+      "dropped_invalid_rows": 0,
+      "deduplicated_rows": 0,
+      "valid_rows": 226,
+      "min_date": "2008-01-01",
+      "max_date": "2026-10-01",
+      "coverage_2012_2021_months": 120,
+      "missing_2012_2021_months": [],
+      "internal_gaps_after_start": [],
+      "sample_head": [
+        {
+          "date": "2008-01-01",
+          "value": 53.0,
+          "available_month": "2008-02",
+          "unit": "index"
+        },
+        {
+          "date": "2008-02-01",
+          "value": 53.4,
+          "available_month": "2008-03",
+          "unit": "index"
+        },
+        {
+          "date": "2008-03-01",
+          "value": 58.4,
+          "available_month": "2008-04",
+          "unit": "index"
+        }
+      ],
+      "sample_2020_2021": [
+        {
+          "date": "2020-10-01",
+          "value": 51.4,
+          "available_month": "2020-11",
+          "unit": "index"
+        },
+        {
+          "date": "2020-11-01",
+          "value": 52.1,
+          "available_month": "2020-12",
+          "unit": "index"
+        },
+        {
+          "date": "2020-12-01",
+          "value": 51.9,
+          "available_month": "2021-01",
+          "unit": "index"
+        },
+        {
+          "date": "2021-01-01",
+          "value": 51.3,
+          "available_month": "2021-02",
+          "unit": "index"
+        }
+      ],
+      "sample_tail": [
+        {
+          "date": "2026-08-01",
+          "value": 49.8,
+          "available_month": "2026-09",
+          "unit": "index"
+        },
+        {
+          "date": "2026-09-01",
+          "value": 50.1,
+          "available_month": "2026-10",
+          "unit": "index"
+        },
+        {
+          "date": "2026-10-01",
+          "value": 49.3,
+          "available_month": "2026-11",
+          "unit": "index"
+        }
+      ],
+      "akshare_function": "macro_china_pmi",
+      "date_col": "月份",
+      "value_col": "制造业-指数",
+      "raw_columns": [
+        "月份",
+        "制造业-指数",
+        "制造业-同比增长",
+        "非制造业-指数",
+        "非制造业-同比增长"
+      ],
+      "meaning": "NBS Manufacturing Purchasing Managers' Index (diffusion index, 50.0 = expansion threshold)",
+      "release_rule": "Published ~last calendar day of statistical month M (09:30 CST); available throughout M+1.",
+      "upstream_institution": "National Bureau of Statistics (NBS) & CFLP (via Eastmoney Data Center)",
+      "source_page": "https://data.eastmoney.com/cjsj/pmi.html",
+      "api_endpoint": "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_ECONOMY_PMI",
+      "csv_file": "PMI.csv",
+      "sha256": "161e086841cb407f3827e571fe4267693dd002d8e9da90bca741ba1b75dcbfb0",
+      "bytes": 6812
+    },
+    "M2_YOY": {
+      "series": "M2_YOY",
+      "unit": "%",
+      "publication_lag_months": 2,
+      "raw_rows": 226,
+      "dropped_invalid_rows": 0,
+      "deduplicated_rows": 0,
+      "valid_rows": 226,
+      "min_date": "2008-01-01",
+      "max_date": "2026-10-01",
+      "coverage_2012_2021_months": 120,
+      "missing_2012_2021_months": [],
+      "internal_gaps_after_start": [],
+      "sample_head": [
+        {
+          "date": "2008-01-01",
+          "value": 18.88,
+          "available_month": "2008-03",
+          "unit": "%"
+        },
+        {
+          "date": "2008-02-01",
+          "value": 17.39,
+          "available_month": "2008-04",
+          "unit": "%"
+        },
+        {
+          "date": "2008-03-01",
+          "value": 16.19,
+          "available_month": "2008-05",
+          "unit": "%"
+        }
+      ],
+      "sample_2020_2021": [
+        {
+          "date": "2020-10-01",
+          "value": 10.5,
+          "available_month": "2020-12",
+          "unit": "%"
+        },
+        {
+          "date": "2020-11-01",
+          "value": 10.7,
+          "available_month": "2021-01",
+          "unit": "%"
+        },
+        {
+          "date": "2020-12-01",
+          "value": 10.1,
+          "available_month": "2021-02",
+          "unit": "%"
+        },
+        {
+          "date": "2021-01-01",
+          "value": 9.4,
+          "available_month": "2021-03",
+          "unit": "%"
+        }
+      ],
+      "sample_tail": [
+        {
+          "date": "2026-08-01",
+          "value": 7.5,
+          "available_month": "2026-10",
+          "unit": "%"
+        },
+        {
+          "date": "2026-09-01",
+          "value": 7.2,
+          "available_month": "2026-11",
+          "unit": "%"
+        },
+        {
+          "date": "2026-10-01",
+          "value": 7.1,
+          "available_month": "2026-12",
+          "unit": "%"
+        }
+      ],
+      "akshare_function": "macro_china_money_supply_em",
+      "date_col": "月份",
+      "value_col": "货币和准货币(M2)-同比增长",
+      "raw_columns": [
+        "月份",
+        "货币和准货币(M2)-数量(亿元)",
+        "货币和准货币(M2)-同比增长",
+        "货币和准货币(M2)-环比增长",
+        "货币(M1)-数量(亿元)",
+        "货币(M1)-同比增长",
+        "货币(M1)-环比增长",
+        "流通中的现金(M0)-数量(亿元)",
+        "流通中的现金(M0)-同比增长",
+        "流通中的现金(M0)-环比增长"
+      ],
+      "meaning": "Broad Money Supply (M2) month-end balance year-over-year growth rate (%)",
+      "release_rule": "Published mid-month (~10th-15th of M+1); whole-month conservative availability starts at M+2.",
+      "upstream_institution": "People's Bank of China (PBoC) (via Eastmoney Data Center)",
+      "source_page": "https://data.eastmoney.com/cjsj/hbgyl.html",
+      "api_endpoint": "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_ECONOMY_CURRENCY_SUPPLY",
+      "csv_file": "M2_YOY.csv",
+      "sha256": "6b0380d6a9033e1c2133074c14a87a5bcc7e8b724af7a00e0a3285200148a07f",
+      "bytes": 5881
+    },
+    "CPI_YOY": {
+      "series": "CPI_YOY",
+      "unit": "%",
+      "publication_lag_months": 2,
+      "raw_rows": 226,
+      "dropped_invalid_rows": 0,
+      "deduplicated_rows": 0,
+      "valid_rows": 226,
+      "min_date": "2008-01-01",
+      "max_date": "2026-10-01",
+      "coverage_2012_2021_months": 120,
+      "missing_2012_2021_months": [],
+      "internal_gaps_after_start": [],
+      "sample_head": [
+        {
+          "date": "2008-01-01",
+          "value": 7.0781,
+          "available_month": "2008-03",
+          "unit": "%"
+        },
+        {
+          "date": "2008-02-01",
+          "value": 8.7443,
+          "available_month": "2008-04",
+          "unit": "%"
+        },
+        {
+          "date": "2008-03-01",
+          "value": 8.3097,
+          "available_month": "2008-05",
+          "unit": "%"
+        }
+      ],
+      "sample_2020_2021": [
+        {
+          "date": "2020-10-01",
+          "value": 0.5,
+          "available_month": "2020-12",
+          "unit": "%"
+        },
+        {
+          "date": "2020-11-01",
+          "value": -0.5,
+          "available_month": "2021-01",
+          "unit": "%"
+        },
+        {
+          "date": "2020-12-01",
+          "value": 0.2,
+          "available_month": "2021-02",
+          "unit": "%"
+        },
+        {
+          "date": "2021-01-01",
+          "value": -0.3,
+          "available_month": "2021-03",
+          "unit": "%"
+        }
+      ],
+      "sample_tail": [
+        {
+          "date": "2026-08-01",
+          "value": 0.8,
+          "available_month": "2026-10",
+          "unit": "%"
+        },
+        {
+          "date": "2026-09-01",
+          "value": 0.9,
+          "available_month": "2026-11",
+          "unit": "%"
+        },
+        {
+          "date": "2026-10-01",
+          "value": 0.7,
+          "available_month": "2026-12",
+          "unit": "%"
+        }
+      ],
+      "akshare_function": "macro_china_cpi",
+      "date_col": "月份",
+      "value_col": "全国-同比增长",
+      "raw_columns": [
+        "月份",
+        "全国-当月",
+        "全国-同比增长",
+        "全国-环比增长",
+        "全国-累计",
+        "城市-当月",
+        "城市-同比增长",
+        "城市-环比增长",
+        "城市-累计",
+        "农村-当月",
+        "农村-同比增长",
+        "农村-环比增长",
+        "农村-累计"
+      ],
+      "meaning": "National Consumer Price Index (CPI) monthly year-over-year change (%)",
+      "release_rule": "Published mid-month (~9th-15th of M+1, 09:30 CST); whole-month conservative availability starts at M+2.",
+      "upstream_institution": "National Bureau of Statistics (NBS) (via Eastmoney Data Center)",
+      "source_page": "https://data.eastmoney.com/cjsj/cpi.html",
+      "api_endpoint": "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_ECONOMY_CPI",
+      "csv_file": "CPI_YOY.csv",
+      "sha256": "8b84a64b22e1a8eee217e49ef68adc9054b37eec2f8d5e52e7d5e4863be42263",
+      "bytes": 5881
+    },
+    "TSF_INC": {
+      "series": "TSF_INC",
+      "unit": "100m_CNY",
+      "publication_lag_months": 2,
+      "raw_rows": 136,
+      "dropped_invalid_rows": 0,
+      "deduplicated_rows": 0,
+      "valid_rows": 136,
+      "min_date": "2015-01-01",
+      "max_date": "2026-04-01",
+      "coverage_2012_2021_months": 84,
+      "missing_2012_2021_months": [
+        "2012-01",
+        "2012-02",
+        "2012-03",
+        "2012-04",
+        "2012-05",
+        "2012-06",
+        "2012-07",
+        "2012-08",
+        "2012-09",
+        "2012-10",
+        "2012-11",
+        "2012-12",
+        "2013-01",
+        "2013-02",
+        "2013-03",
+        "2013-04",
+        "2013-05",
+        "2013-06",
+        "2013-07",
+        "2013-08",
+        "2013-09",
+        "2013-10",
+        "2013-11",
+        "2013-12",
+        "2014-01",
+        "2014-02",
+        "2014-03",
+        "2014-04",
+        "2014-05",
+        "2014-06",
+        "2014-07",
+        "2014-08",
+        "2014-09",
+        "2014-10",
+        "2014-11",
+        "2014-12"
+      ],
+      "internal_gaps_after_start": [],
+      "sample_head": [
+        {
+          "date": "2015-01-01",
+          "value": 20516,
+          "available_month": "2015-03",
+          "unit": "100m_CNY"
+        },
+        {
+          "date": "2015-02-01",
+          "value": 13609,
+          "available_month": "2015-04",
+          "unit": "100m_CNY"
+        },
+        {
+          "date": "2015-03-01",
+          "value": 12433,
+          "available_month": "2015-05",
+          "unit": "100m_CNY"
+        }
+      ],
+      "sample_2020_2021": [
+        {
+          "date": "2020-10-01",
+          "value": 13929,
+          "available_month": "2020-12",
+          "unit": "100m_CNY"
+        },
+        {
+          "date": "2020-11-01",
+          "value": 21355,
+          "available_month": "2021-01",
+          "unit": "100m_CNY"
+        },
+        {
+          "date": "2020-12-01",
+          "value": 17192,
+          "available_month": "2021-02",
+          "unit": "100m_CNY"
+        },
+        {
+          "date": "2021-01-01",
+          "value": 51884,
+          "available_month": "2021-03",
+          "unit": "100m_CNY"
+        }
+      ],
+      "sample_tail": [
+        {
+          "date": "2026-02-01",
+          "value": 23837,
+          "available_month": "2026-04",
+          "unit": "100m_CNY"
+        },
+        {
+          "date": "2026-03-01",
+          "value": 52240,
+          "available_month": "2026-05",
+          "unit": "100m_CNY"
+        },
+        {
+          "date": "2026-04-01",
+          "value": 6245,
+          "available_month": "2026-06",
+          "unit": "100m_CNY"
+        }
+      ],
+      "akshare_function": "macro_china_social_financing",
+      "date_col": "月份",
+      "value_col": "社会融资规模增量",
+      "raw_columns": [
+        "月份",
+        "社会融资规模增量",
+        "其中-人民币贷款",
+        "其中-委托贷款外币贷款",
+        "其中-委托贷款",
+        "其中-信托贷款",
+        "其中-未贴现银行承兑汇票",
+        "其中-企业债券",
+        "其中-非金融企业境内股票融资"
+      ],
+      "meaning": "Total Social Financing (Aggregate Financing to the Real Economy) monthly increment/flow (亿元, NOT YoY %)",
+      "release_rule": "Published mid-month (~10th-15th of M+1); whole-month conservative availability starts at M+2.",
+      "upstream_institution": "People's Bank of China (PBoC) (via MOFCOM Data Center)",
+      "source_page": "https://data.mofcom.gov.cn/gnmy/shrzgm.shtml",
+      "api_endpoint": "https://data.mofcom.gov.cn/datamofcom/front/gnmy/shrzgmQuery",
+      "csv_file": "TSF_INC.csv",
+      "sha256": "0dfa56afcb91b1040eb7884f00c2e73fce420d29c0ab09d23e320765e8b8ec2a",
+      "bytes": 4636
+    }
+  },
+  "failed": {}
+}
