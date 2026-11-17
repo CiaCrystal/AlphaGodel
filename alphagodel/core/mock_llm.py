@@ -83,7 +83,7 @@ class MockBackend:
 
     def _diagnostician(self, messages):
         text = messages[-1]["content"]
-        if "Observation" not in text and len(messages) <= 2:
+        if not text.startswith("Observation:") and "Tool calls are disabled" not in text and len(messages) <= 2:
             return json.dumps({"thought": "check yearly stability first", "action": "ic_by_year", "action_input": {}})
         return json.dumps({
             "final": {
@@ -98,8 +98,24 @@ class MockBackend:
         return json.dumps({"ops": [{"op": "ADD", "text": "mock lesson: prefer volume-normalised signals", "tag": "mock"}]})
 
     def _pm(self, messages):
-        return json.dumps({"factors": [], "combiner": "linear_icir", "topk": 50, "n_drop": 5,
-                           "max_weight": 0.05, "rationale": "mock"})
+        text = messages[-1]["content"] if messages else ""
+        fids = re.findall(r'"fid"\s*:\s*"([^"]+)"', text)
+        # Preserve order while deduplicating
+        seen = set()
+        ordered_fids = [f for f in fids if not (f in seen or seen.add(f))]
+        rationale = (
+            "mock_preset_workflow: combine non-empty library via linear_icir under equal-weight Top50"
+            if ordered_fids
+            else "mock: empty library -> explicit no-trade order"
+        )
+        return json.dumps({
+            "factors": ordered_fids,
+            "combiner": "linear_icir",
+            "topk": 50,
+            "n_drop": 5,
+            "max_weight": 0.05,
+            "rationale": rationale,
+        })
 
     def _meta(self, messages):
         text = messages[-1]["content"]

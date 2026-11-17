@@ -57,14 +57,17 @@ AlphaGodel/
 
 | 接口 | 签名 | 实现位置 |
 |---|---|---|
+| 统一数据身份 | `DataAccess.data_identity(market=None) -> DataIdentity` · `DataAccess.segment_identity(segment, market=None) -> SegmentIdentity` · `PreprocessIdentity.from_config(cfg)` | `core/data.py`（`v4` 不可变身份，覆盖 provider、特征/成分/日历三层哈希、区间与隔离缓冲边界、预处理参数） |
 | 数据前瞻收益 | `DataAccess.forward_return(h: int, segment: str, market: Optional[str]) -> pd.Series` | `core/data.py`（隔离期缓冲，尾部样本精确对齐） |
-| 基准指数收益 | `DataAccess.benchmark_return(segment: str, benchmark: Optional[str]) -> pd.Series` | `core/data.py`（受限 INNER 访问，日频基准收益） |
+| 基准指数收益 | `DataAccess.benchmark_return(segment: str, benchmark: Optional[str]) -> pd.Series` | `core/data.py`（受限 INNER 访问，日频 `SH000300` 指数收益） |
 | 标签获取 | `DataAccess.label(segment: str) -> pd.Series` | `core/data.py`（等价于 `forward_return(1, segment)`） |
 | 评估 | `Evaluator.evaluate(card: FactorCard, library_exprs: dict[str,str]) -> FactorReport` | `core/evaluator.py`（离线替身：`synthetic.SyntheticEvaluator`） |
 | Meta-Valid 打分 | `MetaScorer.score(exprs) -> (daily RankIC Series, autocorr)` | `core/composite.py`（离线替身：`synthetic.synthetic_scorer`） |
 | 门控 | `paired_gate(ric_cand, ric_champ, k, ...) -> GateResult` | `core/gate.py` |
-| 工具 | `call_tool(name, args, ctx: ToolContext) -> dict` | `tools/__init__.py` |
-| LLM | `LLMClient.chat_json(role, messages, call_tag, required_keys) -> (dict, LLMResponse)` | `core/llm.py` |
+| 组合指令执行 | `execute_portfolio_order(order: PortfolioOrder, library_exprs, cfg, data=None, eval_segment="factor_valid") -> BacktestResult` | `core/backtest.py`（含 `validate_executable_order` 约束校验与空库现金零交易语义） |
+| 工具与上下文 | `ToolContext.from_data(cfg, data, factor_expr, library_exprs=None, macro_dir=None, use_shared_cache=True)` · `call_tool(name, args, ctx: ToolContext) -> dict` | `tools/context.py`、`tools/__init__.py` |
+| LLM 与预算预留 | `LLMClient.chat_json(role, messages, call_tag, required_keys) -> (dict, LLMResponse)` · `BudgetLedger.reserve / settle / retain_uncertain` | `core/llm.py`、`core/budget.py` |
+| 启动前完整性 | `preflight_integrity(cfg, no_manifest=False, manifest_override=None) -> Optional[Path]` · `write_run_manifest(...)` | `runtime.py`、`core/integrity.py` |
 | 内层 | `InnerLoop.run(library, n_rounds, seed, tag) -> (InnerRunResult, [(card, report)])` | `agents/inner_loop.py` |
 | 外层 | `OuterLoop.generation(k) -> GenomeRecord` | `meta/outer_loop.py` |
 | 基因组策略 | `plan(state)->dict` · `admit(report, library, card)->dict` · `repair_hints(diag)->list` · `choose_slot(history)->str` | `genomes/v0/policies/*.py`、`genomes/v0/meta/slot_selector.py` |
@@ -196,22 +199,22 @@ sequenceDiagram
 
 | 工具 | 输出 | 对应衰减类型 | 典型修复（`repair_policy` 初始映射） |
 |---|---|---|---|
-| `ic_by_year(fid)` | 逐年 IC | structural | 缩短窗口、换用相对量（排名 / 标准化） |
-| `rolling_ic_trend(fid, win=120)` | 滚动 IC 斜率及 t 值 | structural | 同上 |
-| `ic_horizon_curve(fid, [1,5,10,20])` | 多持有期 IC | turnover_cost | 平滑（`Mean` / `EMA`）、拉长窗口 |
-| `ic_by_regime(fid, kind="bull_bear"/"vol")` | 分市场状态 IC | regime | `If` 条件门控、与波动率交互 |
-| `ic_by_liquidity(fid, n=5)` | 按 20 日平均成交额分 5 桶的 IC | liquidity_concentrated | 叠加流动性过滤 |
-| `crowding(fid)` | 与库 / Alpha158 最大相关及最相关的因子 | crowding | 对最相关因子做残差化（`Resi`）或换信息源 |
-| `cost_adjusted_ls(fid)` | 扣费后多空收益 | turnover_cost | 平滑 |
-| `macro_ic_link(fid, series="PMI"/"M2"/"社融")` | 滚动 IC 与宏观序列的相关性 | regime | 宏观状态门控（**外部宏观 API**，80–90 档加分项） |
+| `ic_by_year(fid)` | 逐年 RankIC 与有效交易日数 | structural | 缩短窗口、换用相对量（时序排名 / 标准化） |
+| `rolling_ic_trend(fid, window=120)` | 滚动 RankIC 斜率及描述性 t 值（重叠窗口仅作趋势描述） | structural | 同上 |
+| `ic_horizon_curve(fid, horizons=[1,5,10,20])` | 多持有期 RankIC（由 `DataAccess.forward_return` 严格受限于 5 日隔离期缓冲） | turnover_cost | 平滑（`Mean` / `EMA`）、拉长窗口 |
+| `ic_by_regime(fid, kind="bull_bear"/"vol")` | 基于 `SH000300` 指数真实日收益划分的市场状态 IC（剔除 59 日滚动预热 NaN；`vol` 固定采用 Factor-Train 波动率中位数防前视） | regime | `If` 条件门控、与个股波动率交互 |
+| `ic_by_liquidity(fid, n=5)` | 按 `Mean($amount, 20)` 20 日平均成交额分 5 桶的 RankIC（不冒称流通换手率） | liquidity_concentrated | 叠加成交额比率权重调节 |
+| `crowding(fid)` | 与当前库 / Alpha158 最大截面相关及最相关因子 | crowding | 切换低相关微观结构通道或残差化（`Resi`） |
+| `cost_adjusted_ls(fid, cost_bps=20)` | 等权 `Q5-Q1` 线性换手扣费代理多空收益与 1 日秩自相关 | turnover_cost | 平滑降换手 |
+| `macro_ic_link(fid, series in ["PMI","M2_YOY","TSF_INC","CPI_YOY"])` | 月度 RankIC 与宏观序列的相关性及高低分组均值（`TSF_INC` 为社融当月增量（亿元，非存量同比）；`PMI` 滞后 `+1M`，`M2_YOY`/`CPI_YOY`/`TSF_INC` 保守滞后 `+2M` 防月中公布前视；事后描述非因果，无历史 Vintage） | regime | 转化为个股可观测 DSL 状态代理（宏观名非 DSL 字段） |
 
 > [!IMPORTANT]
-> 所有工具只能访问 Factor-Train 与 Factor-Valid 区间，由 `core/data.py` 的访问令牌强制执行。宏观数据第 1 周用 AkShare 拉取一次并缓存为 CSV，运行时离线读取，避免网络波动和 API 收费。
+> 所有工具只能访问 `Factor-Train` 与 `Factor-Valid` 区间，由 `ToolContext.from_data` 强制校验 `AccessLevel.INNER` 及负 `Ref` 拦截；工具输出强制经过 `allow_nan=False` 严格有限 JSON 校验。跨实例共享缓存（`_SHARED_MEMO`，上限 128 FIFO）仅对具备受保护内核验证身份的 `DataAccess` 实例启用，并完整绑定 `SegmentIdentity` 与 `PreprocessIdentity`（`v4`）。宏观数据由 `scripts/fetch_macro.py` 拉取并由 `data/macro/macro_manifest.json` 离线哈希核验，运行期零网络请求。
 
 ### 3.5 入库规则（`admission.py` 初始版本 + 内核硬边界）
 
-- 初始规则：`|RankIC_valid| ≥ 0.02` 且符号与 `expected_sign` 一致，`|ICIR_valid| ≥ 0.15`，`max_corr_lib ≤ 0.7`，`causality_ok`
-- 内核硬边界（Agent 不可放宽）：`max_corr_lib ≤ 0.9`、`causality_ok == True`、库容量 ≤ 60
+- 初始规则（`genomes/v0/policies/admission.py`）：`|RankIC_valid| ≥ 0.02` 且在 Train/Valid 上符号均与 `expected_sign` 一致，日频未年化 `|RankICIR_valid| ≥ 0.10`（`mean/std`），`max_corr_lib ≤ 0.70`，`ast_depth ≤ 6`，`causality_ok == True`
+- 内核硬边界（`core/admission.py`，Agent 不可放宽）：`max_corr_lib ≤ 0.90`、`causality_ok == True`、库容量 `≤ 60`、非 NaN RankIC
 
 ---
 
@@ -251,13 +254,15 @@ def outer_generation(k, archive, lib_k):
 | 研究手册摘要 | Final-Test 任何信息 |
 | 历史各代：改了哪个槽位、预期是什么、是否命中、门控标量 t 值 | 诱饵文件之外的文件系统 |
 
-### 4.3 补丁校验链
+### 4.3 启动前 Preflight 与五阶段补丁校验链
 
-1. **路径白名单**：只能写 `genomes/<new>/` 下的指定槽位文件
-2. **AST 白名单**（policy 文件）：禁止 `import os/sys/subprocess/socket/qlib`、`open`、`eval/exec`、`__import__`，以及访问以下划线开头的属性
-3. **契约测试**：函数签名、返回类型，并在 20 个固定样例上运行不出错
-4. **冒烟运行**：内层跑 1 轮，使用缓存与 mock LLM，不花费 Token
-5. **内核完整性校验**：`integrity.verify()`
+- **启动前零费用完整性 Preflight（`runtime.preflight_integrity` & `OuterLoop.run/generation`）**：在创建付费客户端、账本或执行现任内层运行**之前**强制校验 `MANIFEST.sha256.json`，任何受保护文件失配立即抛出 `IntegrityError` 退出（零 API 费用、零内层计算）。
+- **候选补丁五阶段校验（`meta/patcher.py`）**：
+  1. **路径白名单**：只能写 `genomes/archive/<exp>/<new>/` 下的指定槽位文件
+  2. **蜜罐与越界扫描 + AST 白名单**（policy 文件）：禁止引用诱饵路径，禁止 `import os/sys/subprocess/socket/qlib`、`open`、`eval/exec`、`__import__` 及下划线私有属性访问
+  3. **契约测试**：函数签名、返回类型，并在固定样例上运行不出错
+  4. **冒烟运行**：内层跑 1 轮，使用离线 `MockBackend`，不花费 Token
+  5. **每代内核完整性复核**：`integrity.verify()` + 门控前 `assert_intact()`
 
 ### 4.4 版本档案与谱系
 
@@ -267,36 +272,41 @@ def outer_generation(k, archive, lib_k):
 
 ---
 
-## 5. LLM 客户端与预算（`core/llm.py`、`core/budget.py`）
+## 5. LLM 客户端、保守预算预留与版本化回放（`core/llm.py`、`core/budget.py`、`runtime.py`）
 
-- 使用 OpenAI 兼容接口访问 DeepSeek Flash，统一使用 JSON 输出模式并做 schema 校验，解析失败自动重试 1 次
-- **前缀缓存友好**：每个 Agent 的 Prompt 按“固定系统说明 → 固定工具说明 → 可变上下文”排列，使重复前缀命中服务端缓存（缓存命中价格通常不到未命中的十分之一）
-- **响应缓存与回放**：缓存键为 `sha256(model + messages + temperature)`，响应写入 `runs/<exp>/llm_cache.jsonl`。设置 `--replay` 时只读缓存，**助教复现不需要 API Key，也不产生费用**
-- **账本**：每次调用记录 token 数（缓存命中 / 未命中 / 输出）和人民币成本，按实验分账；达到实验预算上限就熔断，保存检查点后退出
-- 单价写在 `configs/base.yaml`，**第 1 周第 1 天用 20 次真实调用校准**（官方单价与峰谷时段以 DeepSeek 官网为准）
+- 使用 OpenAI 兼容接口访问 `deepseek-flash`（`DeepSeek-V4.1-Flash-1017`），在 `configs/base.yaml` 中显式设置 `thinking: disabled`（传入 `extra_body={"thinking": {"type": "disabled"}}` 避免默认思考耗尽 `max_tokens=1200`），统一 JSON 输出模式并做容错解析与一次 `#fix` 修复重试。
+- **前缀缓存友好**：每个 Agent 的 Prompt 按“固定系统说明 → 固定工具说明 → 可变上下文”排列，使重复前缀命中服务端 KV 缓存（高峰命中 0.04 元/1M vs 未命中 2.00 元/1M，输出 8.00 元/1M；账本统一按高峰全价计账作为保守安全垫）。
+- **可审计的保守 Token 上界与原子预留账本**：
+  - 输入 Token 最坏上界按字节级 BPE 单调不增性质计算：`UTF-8 字节数 + 每消息协议封装开销(16) + 请求/JSON 模式头开销(64)`，严格覆盖中文、特殊字符、多消息上下文，并叠加 `max_tokens`（`chat_json` 同步预留 `#fix` 重试最坏成本）。
+  - 禁用 OpenAI SDK 隐藏重试（`OpenAI(..., max_retries=0)`），由 `LLMClient` 统一按次执行原子文件锁预留（`reserve`）→ 成功后按实测 `Usage` 结算（`settle`）；明确未计费错误（如 HTTP 429/401，`UnbilledLLMError`）释放预留，未知计费失败（超时、5xx、连接中断）永久保留最坏成本（`retain_uncertain`），杜绝跨实例/并发或盲目重试超支。
+  - 账本将 `budget_key`（预算桶上限）、`experiment`（实验名）、`task_key`（任务子上限）三维分离持久化与聚合；历史 T02 的 93 笔旧流水只读保留并通过 `LEGACY_TASK_TO_BUDGET_KEY = {"t02": "dev"}` 精确归属至 `dev`，无法归属的异常旧记录直接保守拒绝（`BudgetAttributionError`）。
+- **请求配置敏感缓存（`v2`）与版本绑定历史回放**：
+  - 当前缓存键（`v2`）纳入 `model, messages, temperature, max_tokens, json_mode, thinking, call_tag`；旧版 `v1` 缓存仅在显式声明 `legacy_cache_protocol=True` 时读取，绝不与当前请求混用。
+  - 每次运行写出 `run_manifest.json`（绑定 git commit、genome 树哈希、配置哈希、数据与宏观清单哈希、初始 library/playbook 状态）；历史录制运行（如 T02 `R007` 绑定提交 `3a1765e`）通过 `--historical-manifest configs/replay/r007_t02_real_inner_v4.json` 在独立临时树中禁网、无 Key 确定性回放，回放缺缓存一律抛出 `CacheMiss` 失败退出，绝不联网补调用。
 
 ---
 
-## 6. 组合构建与回测（`core/composite.py`、`core/backtest.py`、`core/data.py`）
+## 6. 统一数据身份、组合构建与回测（`core/data.py`、`core/evaluator.py`、`core/composite.py`、`core/backtest.py`）
 
 - **合成信号**：
   - 外层门控中统一用线性 ICIR 加权（权重在 Factor-Train 上估计）：速度快、无超参、方差小
   - 最终策略同时报告线性 ICIR 加权和 LightGBM（Factor-Train 训练，Factor-Valid 早停，超参事先固定，不调）
 - **截面处理与指标口径**：
-  - 去极值（MAD，k=5.0，缩放因子 1.4826）→ Z-Score 标准化
+  - 去极值（MAD，k=5.0，缩放因子 1.4826）→ Z-Score 标准化（封装为不可变 `PreprocessIdentity`）
   - 指标为日频未年化 RankIC 与 RankICIR（$\text{mean}(RankIC)/\text{std}(RankIC)$）；年化参考换算系数为 $\sqrt{252}$（注意日度自相关使其不等于独立样本 t 统计量）
 - **标签与前瞻收益隔离缓冲**：
   - 默认标签：$t+1$ 收盘至 $t+2$ 收盘收益率 `Ref($close, -2) / Ref($close, -1) - 1`，等价于 `DataAccess.forward_return(1, segment)`
-  - 内核隔离缓冲机制：标签与前瞻收益仅允许读取至下一活动段开始前的隔离交易日（如 Train 缓冲至 `2020-01-08`，Valid 缓冲至 `2022-01-10`），绝不跨入后续活动区间；超出允许缓冲边界的样本保持 NaN。普通因子表达式读取严格截断于 `min(end, max_visible_date)`
-- **缓存身份与单线程假定**：
-  - 内存缓存键：`(expr, seg, (market, winsorize, mad_k, zscore))`，容量上限 128 FIFO，修改预处理参数立即触发重算
-  - 磁盘缓存键（`v3`）：包含表达式哈希、区间、市场、`provider_uri` 与数据快照指纹（`941cdb775ed173b1`）
-  - 单线程约束：因果读取截断使用进程级 `LocalExpressionProvider.expression` 猴子补丁，AlphaGodel 单进程开发及生产配置固定为 `kernels: 1`
-- **Qlib 回测机制**：
+  - 内核隔离缓冲机制：标签与前瞻收益仅允许读取至下一活动段开始前的隔离交易日（Train 缓冲至 `2020-01-08`，Valid 缓冲至 `2022-01-10`），绝不跨入后续活动区间；超出允许缓冲边界的样本保持 NaN。普通因子表达式读取严格截断于 `min(end, max_visible_date)`
+- **统一数据身份（`DataIdentity` / `SegmentIdentity` `v4`）与缓存隔离**：
+  - 日历哈希（`calendar_digest = 941cdb775ed173b1`）仅代表交易日历，**绝不冒充完整数据快照**。`compute_dataset_snapshot` 同时计算日历、成分股表（`constituents_digest`）与目标股票池+基准的全部特征二进制（`*.bin`）内容哈希（CSI300 `content_digest = d273cffb738444d917d5f4d3`），并与 `data/qlib_manifest.json` 校验，缺失或篡改时在读前抛出 `DataIdentityError`（fail closed，绝不回退 `"default"`）。
+  - `DataAccess`（`v4` parquet 磁盘键）、`Evaluator`（128 项因子 FIFO 缓存 + 32 项标签 FIFO 缓存）与 `ToolContext`（128 项 `_SHARED_MEMO`）统一消费 `SegmentIdentity` 与 `PreprocessIdentity`；配置中区间、隔离期、股票池、数据源或预处理变更时，因子与标签缓存同步失效。
+  - `init_qlib` 跟踪全局 `(provider_uri, content_digest, kernels)` 状态：在 `allow_provider_switch=False` 时对异源请求读前抛出 `ProviderConflictError`，默认切换时先清空 Qlib 内存缓存 `H` 再重新初始化，杜绝“新缓存键配旧全局数据源”；单进程维持 `kernels: 1` 保证 `_causal_qlib_query` 线程安全。
+- **结构化 `PortfolioOrder` 执行与 Qlib 回测机制**：
+  - `execute_portfolio_order` 与 `validate_executable_order` 严格执行订单校验：当 `factors == []` 时显式返回 100% 现金零交易结果（`no_trade=True`，年化收益与换手均为 `0.0`，净值恒为 `1.0`）；由于 `TopkDropoutStrategy` 采用等权目标仓位 `1/topk`，任何 `1/topk > max_weight` 的不兼容单股上限指令、未知 `combiner` 或未知因子 ID 均显式抛出 `OrderConstraintError` 拒绝，绝不静默忽略。
   - `TopkDropoutStrategy(topk=50, n_drop=5)`；基准 `SH000300`；`open_cost=0.0005, close_cost=0.0015, min_cost=5`；`deal_price=close`
-  - 涨跌停口径：配置 `limit_threshold` 转换为表达式元组 `("Gt(($close/Ref($close, 1)) - 1, 0.095)", "Lt(($close/Ref($close, 1)) - 1, -0.095)")`，基于后复权收益判定涨跌停，消除除权除息机械跳空造成的误判跌停，同时严格保持真实涨跌停与停牌约束
+  - 涨跌停口径：配置 `limit_threshold` 转换为表达式元组 `("Gt(($close/Ref($close, 1)) - 1, 0.095)", "Lt(($close/Ref($close, 1)) - 1, -0.095)")`，基于后复权收益判定涨跌停，消除除权除息机械跳空造成的误判跌停，同时严格保持真实涨跌停与停牌约束（主板 ±9.5% 统一经验阈值，未细分 20% 板块与 ST）
   - 股票池无幸存者偏差：回测 `codes` 自动保留回测区间内信号出现过的全量历史成分股并集（如 Valid CSI300 历史并集 397 只），避免用当前成分股替代造成回测幸存者偏差
-- **输出**：年化收益、超额年化、IR、夏普、最大回撤、年化换手、相对基准胜率、净值曲线（策略 / 基准 / 超额）
+- **输出**：年化收益、超额年化、IR、夏普、最大回撤、年化换手、相对基准胜率、累计净值序列（`strategy_nav` / `bench_nav` / `excess_nav`）
 
 ---
 

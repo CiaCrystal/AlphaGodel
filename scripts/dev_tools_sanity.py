@@ -356,9 +356,9 @@ def _extract_observations(messages: List[Dict[str, str]]) -> List[Dict[str, Any]
     return obs_list
 
 
-def _run_mock_react_and_repair(cfg: dict) -> Dict[str, Any]:
+def _run_mock_react_and_repair(cfg: dict, repair_dir_rel: str = "runs/t03_mock_react_repair") -> Dict[str, Any]:
     """Drive real ToolContext + Diagnostician + repair_policy + Engineer + real Qlib Evaluator via MockBackend."""
-    run_dir = resolve_path("runs/t03_mock_react_repair")
+    run_dir = resolve_path(repair_dir_rel)
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -607,6 +607,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Verify 8 diagnosis tools, SH000300 benchmark, embargo & Mock ReAct/Repair.")
     ap.add_argument("--config", default="configs/base.yaml")
     ap.add_argument("--cold-bench", action="store_true", help="Include isolated cold-cache & provider-boundary probe")
+    ap.add_argument("--out-dir", default="runs/t03_tools_sanity", help="Isolated output directory for sanity_summary.json")
+    ap.add_argument(
+        "--repair-out-dir",
+        default=None,
+        help="Isolated output directory for mock ReAct repair trace/summary (defaults to <out-dir>/mock_react_repair when --out-dir is non-default)",
+    )
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -659,7 +665,10 @@ def main() -> None:
     print(f"  Self-expression crowding top1: {bench['self_crowding_check']['top_correlated'][0]}")
 
     print("\n=== 3. MockBackend ReAct -> repair_policy -> Real Qlib Re-Evaluation (0 RMB Workflow Check) ===")
-    react_res = _run_mock_react_and_repair(cfg)
+    rep_dir = args.repair_out_dir or (
+        "runs/t03_mock_react_repair" if args.out_dir == "runs/t03_tools_sanity" else f"{args.out_dir}/mock_react_repair"
+    )
+    react_res = _run_mock_react_and_repair(cfg, repair_dir_rel=rep_dir)
     for tr in react_res["trajectories"]:
         b_m, a_m = tr["before_metrics"], tr["after_metrics"]
         tools_used = tr["diagnosis"]["evidence"][-1]["_tool_trace"]
@@ -678,7 +687,7 @@ def main() -> None:
     rss = _rss_mb()
     print(f"\n=== 4. Memory & Cost Summary ===\n  Peak RSS: {rss:.2f} MB | LLM API Calls: 0 | Cost: 0.00 RMB")
 
-    out_dir = resolve_path("runs/t03_tools_sanity")
+    out_dir = resolve_path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     full_artifact = {
         "permissions_and_boundaries": perm,

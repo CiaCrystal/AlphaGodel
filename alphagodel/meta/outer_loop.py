@@ -78,11 +78,16 @@ class OuterLoop:
 
     # ------------------------------------------------------------------ main
     def run(self, generations: Optional[int] = None, start_gen: int = 1) -> None:
+        if self.manifest_path is not None:
+            assert_intact(self.manifest_path)
         n = generations or self.ocfg["generations"]
         for k in range(start_gen, start_gen + n):
             self.generation(k)
 
     def generation(self, k: int) -> GenomeRecord:
+        # Upfront preflight: abort BEFORE any paid champion inner run or Meta-Agent call if kernel is modified
+        if self.manifest_path is not None:
+            assert_intact(self.manifest_path)
         t = self.tracer.child(gen=k)
         parent_v = (self.archive.hgm_lite_select(self.rng) if self.ocfg.get("parent_selection") == "hgm_lite"
                     else self.archive.champion())

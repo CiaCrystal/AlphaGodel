@@ -1,23 +1,28 @@
 """Factor evaluation (Factor-Train / Factor-Valid only) -> FactorReport.
 
 Pure-pandas metric functions are implemented and unit-tested on synthetic data. ``Evaluator`` wires them
-to ``DataAccess(INNER)``.
+to ``DataAccess(INNER)`` and consumes core's unified ``SegmentIdentity`` + ``PreprocessIdentity`` for both
+factor and label caches so configuration or dataset changes never reuse stale values.
 
 All factor / label objects are pandas Series indexed by (datetime, instrument).
 
-Owner: P2.
+Owner: P2 (repaired in T03R).
 """
 from __future__ import annotations
 
-from typing import Dict, Optional
+import json
+from typing import Any, Dict, Optional
 
 import numpy as np
 import pandas as pd
 
 from alphagodel.core import dsl
 from alphagodel.core.causality import check_causality
-from alphagodel.core.data import AccessLevel, DataAccess
+from alphagodel.core.data import AccessLevel, DataAccess, PreprocessIdentity
 from alphagodel.schemas import FactorCard, FactorReport
+
+_VAL_CACHE_MAX_ITEMS = 128
+_LABEL_CACHE_MAX_ITEMS = 32
 
 
 # ---------------------------------------------------------------- cross-sectional processing
@@ -135,25 +140,28 @@ class Evaluator:
         self.data = data or DataAccess(cfg, AccessLevel.INNER)
         assert self.data.level == AccessLevel.INNER, "Evaluator must use INNER access"
         self.alpha158 = alpha158_values or {}
-        self._label: Dict[str, pd.Series] = {}
+        self._label: Dict[tuple, pd.Series] = {}
         self._val_cache: Dict[tuple, pd.Series] = {}
 
+    def _segment_key(self, seg: str) -> Any:
+        if isinstance(self.data, DataAccess) or hasattr(self.data, "segment_identity"):
+            return self.data.segment_identity(seg)
+        dcfg_sig = json.dumps(self.cfg.get("data", {}), sort_keys=True, default=str)
+        return ("mock_data", id(self.data), str(getattr(self.data, "market", "")), dcfg_sig, seg)
+
     def label(self, seg: str) -> pd.Series:
-        if seg not in self._label:
-            self._label[seg] = self.data.label(seg)
-        return self._label[seg]
+        lkey = (seg, self._segment_key(seg))
+        if lkey not in self._label:
+            if len(self._label) >= _LABEL_CACHE_MAX_ITEMS:
+                self._label.pop(next(iter(self._label)))
+            self._label[lkey] = self.data.label(seg)
+        return self._label[lkey]
 
     def factor_values(self, expr: str, seg: str) -> pd.Series:
-        ev = self.cfg.get("evaluator", {})
-        prep_fingerprint = (
-            self.data.market,
-            str(ev.get("winsorize", "mad")),
-            float(ev.get("mad_k", 5.0)),
-            bool(ev.get("zscore", True)),
-        )
-        key = (expr, seg, prep_fingerprint)
+        prep_id = PreprocessIdentity.from_config(self.cfg)
+        key = (expr, seg, self._segment_key(seg), prep_id)
         if key not in self._val_cache:
-            if len(self._val_cache) >= 128:
+            if len(self._val_cache) >= _VAL_CACHE_MAX_ITEMS:
                 self._val_cache.pop(next(iter(self._val_cache)))
             self._val_cache[key] = preprocess(self.data.load({"f": expr}, seg)["f"], self.cfg)
         return self._val_cache[key]

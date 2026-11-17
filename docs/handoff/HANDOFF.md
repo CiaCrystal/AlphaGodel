@@ -3,7 +3,7 @@
 > **用途**：人与人、人与 AI Agent、Agent 与 Agent 之间的交接。任何人（或 Agent）开始工作前先通读本文件；结束工作前必须更新本文件（规则见 [AGENTS.md](../../AGENTS.md)）。
 > **原则**：只写事实与决定；过时内容直接改掉，不要累积；历史留在“会话日志”和 git 记录里。
 
-**最后更新**：2026-11-16 · 由：技术审查与规划负责人（R01）· 当前阶段：**W1 — 真实链路可运行，T01 审查不通过，先修标签与隔离再付费运行**
+**最后更新**：2026-11-17 · 由：修复与集成负责人（T02R + T03R + T04 串行集成）· 当前阶段：**W1 — R02 全部缺陷已修复并完成集成验收；M1（11/22）提前达成，待 W2 启动真实付费实验**
 
 ---
 
@@ -13,8 +13,8 @@
 |---|---|
 | 目标 | 方向三 RSI：双层自我改进因子研究系统 + 收益-风险审计；以 80–90 档为底线，冲击 90+ |
 | 截止 | 第 15 周课堂汇报（计划 2026-12-06 前）；代码冻结 2026-12-01 晚（git tag `freeze`） |
-| 预算 | DeepSeek Flash，共 50 元；按实验分账，硬熔断（见第 6 节） |
-| 数据 | `data/qlib_data/cn_data`，2000-01-04 ~ 2026-09-30，主股票池 CSI300 |
+| 预算 | DeepSeek Flash，共 50 元；按 `budget_key` / `experiment` / `task_key` 三维分账与原子预留硬熔断（见第 6 节） |
+| 数据 | `data/qlib_data/cn_data`（`data/qlib_manifest.json` 锁定），2000-01-04 ~ 2026-09-30，主股票池 CSI300 |
 | 方案文档 | [01_overview](../design/01_overview.md) · [02_architecture](../design/02_architecture.md) · [03_experiments](../design/03_experiments.md) · [04_plan](../design/04_plan.md) |
 
 ## 2. 模块状态
@@ -23,67 +23,63 @@
 
 | 模块 | 文件 | 负责人 | 状态 | 说明 / 下一步 |
 |---|---|---|---|---|
-| 配置 | `alphagodel/config.py`, `configs/` | P1 | ✅ | 单继承 + 深合并 |
+| 配置 | `alphagodel/config.py`, `configs/` | P1 | ✅ | 单继承 + 深合并；新增 `configs/exp/t04_smoke.yaml` 与 `configs/replay/r007_t02_real_inner_v4.json` |
 | 数据结构 | `alphagodel/schemas.py` | P1 | ✅ | 改动即接口变更 |
-| 数据访问 / 切分 | `core/data.py` | P2 | 🔴 | R01：普通因子本地读取边界通过，但统一截断导致 Train/Valid 末两日标签全 NaN；缓存缺数据源身份。T01R 修复后复审 |
+| 数据访问 / 切分 | `core/data.py` | P2 | ✅ | `v4` `DataIdentity`/`SegmentIdentity`：含日历+成分+特征二进制三层哈希与 `qlib_manifest.json` 校验；`init_qlib` 冲突保护/重初始化；标签隔离缓冲保持通过 |
 | DSL | `core/dsl.py` | P2 | ✅ | 白名单、前视静态检查、深度、相似度 |
-| 动态因果检验 | `core/causality.py` | P2 | ✅ | R01 独立反事实：原生 Qlib 前视序列会漏检，截断路径可检出；只证明当前本地单线程因子路径，不证明标签正确或所有 provider 安全 |
-| 评估器 | `core/evaluator.py` | P2 | 🟡 | R01：120 合成面板与朴素实现误差≤4.45e-16；完整首轮含5库/初始化12.26s、热命中0.374s。128项有界，但可变配置命中旧值，T01R修 |
-| 合成 / MetaScorer | `core/composite.py` | P2 | 🟡 | LGBM 4因子 Train→Valid 已独立跑通；真实 Meta 结构测试触发了禁止计算，须改合成契约。真实门控留待集成 T04，当前未验收 |
-| 回测 | `core/backtest.py` | P2 | 🟡 | R01：Valid 481日/8指标独立跑通2.63s；codes历史并集未引入当前成分偏差；raw change除权误判风险待T01R修。组合指令→净值仍待P1集成 |
-| 内核入库硬边界 | `core/admission.py` | P2 | ✅ | |
+| 动态因果检验 | `core/causality.py` | P2 | ✅ | R01 独立反事实：原生 Qlib 前视序列会漏检，截断路径可检出；只证明当前本地单线程因子路径 |
+| 评估器 | `core/evaluator.py` | P2 | ✅ | 因子(128 FIFO)与标签(32 FIFO)缓存统一消费 `SegmentIdentity`+`PreprocessIdentity`，配置变更同步失效，1000键淘汰已测 |
+| 合成 / MetaScorer | `core/composite.py` | P2 | ✅ | LGBM 四因子 Valid=+0.0179/+0.1414；真实非空预置库 2 代正式 gate 冒烟已验收（仅输出设计标量） |
+| 回测 | `core/backtest.py` | P2/P1 | ✅ | `execute_portfolio_order` 跑通非空订单→信号(linear/lgbm)→Valid 净值与8指标及 B1 对比；不兼容 `max_weight` 显式拒绝，空库显式零交易 |
+| 内核入库硬边界 | `core/admission.py` | P2 | ✅ | `max_corr_lib<=0.90`, `require_causality=True`, `max_library_size=60` |
 | 显著性门控 | `core/gate.py` | P1 | ✅ | Newey-West + τ_k |
-| LLM 客户端 | `core/llm.py`, `core/mock_llm.py` | P3 | 🟡 | 缓存、回放、mock 已测；**DeepSeekBackend 待真实 Key 冒烟测试** |
-| 预算账本 | `core/budget.py` | P3 | 🟡 | mock测试通过；单价仍占位，T02需校准并实现校准+三轮合计≤1元的调用前子限额 |
-| 完整性校验 | `core/integrity.py` | P1 | ✅ | `scripts/build_manifest.py` |
+| LLM 客户端 | `core/llm.py`, `core/mock_llm.py` | P3 | ✅ | UTF-8 字节+协议封装最坏成本上界，禁用 SDK 隐藏重试；`v2` 请求参数敏感缓存与显式 `legacy_v1` 隔离；`3a1765e` 无Key禁网回放通过 |
+| 预算账本 | `core/budget.py` | P3 | ✅ | `budget_key`/`experiment`/`task_key` 三维分离；跨实例/跨进程 `flock` 原子预留与未知计费保留；93笔旧流水只读归 `dev`，不可归属记录 fail-closed |
+| 完整性校验 | `core/integrity.py`, `runtime.py` | P1 | ✅ | 45 项受保护文件 `verify=[]`；`preflight_integrity` 与 `OuterLoop` 启动前零费拦截已验证 |
 | 轨迹日志 | `core/tracelog.py` | P3 | ✅ | |
-| 诊断工具 | `tools/*.py` | P4 | 🟡 | 8 个工具在合成数据上可运行；`ic_by_industry` 未实现（可选）；基准收益暂用成分股均值代替，待改为指数 |
-| 内层 Agent | `agents/*.py` | P3 | 🟡 | mock 端到端已通；Prompt 质量需用真实 LLM 迭代 |
-| 诊断师 ReAct | `agents/diagnostician.py` | P4 | 🟡 | mock 已通 |
-| 基因组 v0 | `genomes/v0/` | P1/P3/P4 | 🟡 | 契约测试通过；T02补数据口径，推荐入库门槛 .02/.10（日频RankICIR，尚未改代码），正式实验前统一冻结 |
-| 外层循环 | `meta/*.py` | P1 | 🟡 | mock + 合成数据下 2 代端到端已通（含递归槽位） |
-| 审计 | `audit/*.py` | P5 | 🟡 | DSR/PBO/蜜罐/校准度已测；gap 曲线待真实数据 |
-| 脚本 | `scripts/` | 全员 | 🔴 | R01复跑00/sanity成功；B1有Valid历史工件；01默认Meta并允许无锁Final，T01R必须收口。05仍是W3待实现 |
-| 宏观数据 | `scripts/fetch_macro.py` | P4 | ⬜ | AkShare 函数名与列名待核对 |
+| 诊断工具 | `tools/*.py` | P4/P2 | ✅ | 8/8 工具与 4 宏观缓存离线通过；`_SHARED_MEMO` 严格绑定受保护 `DataAccess` 的 `SegmentIdentity` `v4`，异源/异区间零串值 |
+| 内层 Agent | `agents/*.py` | P3 | 🟡 | 真实三轮与红蓝修订通过、0入库如实保留；**尚缺真实 LLM 自主生成合法修复并通过复评的成功案例**（待 W2 正式实验） |
+| 诊断师 ReAct | `agents/diagnostician.py` | P4 | ✅ | 真实 T02 有 3 次工具调用；T03/T03R mock 驱动多工具/修复复评已验证，两类证据严格区分 |
+| 基因组 v0 | `genomes/v0/` | P1/P3/P4 | ✅ | `.02/.10`（日频未年化 RankICIR）与数据尺度/宏观护栏已合入，当前树哈希 `f9984b0f...`，正式实验前保持冻结 |
+| 外层循环 | `meta/*.py` | P1 | ✅ | 启动前 preflight + 真实 Qlib 非空预置库 2 代 R=1 正式门控冒烟跑通（归档/谱系/检查点完整） |
+| 审计 | `audit/*.py` | P5 | 🟡 | DSR/PBO/蜜罐/校准度已测；gap 曲线待冻结后计算 |
+| 脚本 | `scripts/` | 全员 | 🟡 | 01 锁 Valid；02 支持 `--historical-manifest`；03 支持 preflight/`--seed-library`/遥测；新增 `build_data_manifest.py` 与 `dev_m1_integration.py`；05 留待 `freeze` 后执行一次 |
+| 宏观数据 | `scripts/fetch_macro.py` | P4 | ✅ | `PMI`/`M2_YOY`/`CPI_YOY` 各 226 行，`TSF_INC` 136 行，`verify-only` 4/4；`PMI`+1M 其余 +2M，无 vintage 局限已披露 |
 
 ## 3. 任务看板
 
-### 进行中 / 下一步（W1：11/16–11/22）
+### 已完成（W1：11/16–11/17）
 
-> [R01 审查报告](reviews/R01_T01_review.md)：**T01 不通过，不能直接进入付费内层。** 实现部分超前，可信验收未完成。M1 仍可按期；11/17 清 Blocker，11/18–19 真实验证，11/20 集成，11/21–22 M1复查。
+> [T02R+T03R+T04 联合修复与 M1 验收报告](results/T02R_T03R_T04_integrated_result.md)：**R02 全部问题（R02-01..07）已关闭，全套 160 passed / qlib 27 passed，`verify=[]`，0 元新增费用，M1 提前达成。**（尚未达到 90+ 真实自主进化全部实证，见待办）
 
-- [ ] **T01 · P2** 最终验收（原任务书：[T01](tasks/T01_data_and_eval_pipeline.md)；修复：[T01R](tasks/T01R_eval_isolation_repairs.md)）。不把“测试绿”当作全部完成。
-- [x] **T01 / 数据事实** 日历、历史成分、缺失、指数完整性、样本首日归一与复权相对口径已独立核查；来源版本/绝对单位证明尚待补。
-- [x] **T01 / 向量化与速度** 120 合成面板对照、真实4因子、LGBM与Valid回测流程通过；完整冷/热耗时达标。
-- [x] **T01 / 完整性** 当前清单 verify=[]。
-- [ ] **T01 / 标签与隔离** 修复尾部标签、真实Meta测试、基线默认Meta/无锁Final入口；修复除权涨跌停与缓存身份后重算。
-- [ ] **T01R · P2（P1验收）** [修复标签缓冲、隔离与回测口径](tasks/T01R_eval_isolation_repairs.md)，1–1.5人日，0元；本批关键路径。
-- [ ] **T02 · P3** [真实内层与单价/延迟校准](tasks/T02_real_inner_and_calibration.md)，.75–1人日，dev内合计≤1元；离线工作可并行，付费依赖T01R通过+本机Key。
-- [ ] **T03 · P4** [真实工具、指数基准、宏观缓存](tasks/T03_real_tools_and_macro.md)，1–1.5人日，0元；准备可并行，真实标签验收依赖T01R接口。
-- [ ] **P1 串行集成** 所有并行写入暂停后统一更新HANDOFF/architecture补充，重建manifest、全测试；各任务结果写 `docs/handoff/results/`，不并发写共享文件。
-- [ ] **T04 · P1（下一批集成验收）** T01R/T02/T03后，真实数据+mock，1–2代/R=1、manifest开启、非空库真实门控；Meta日序列仅gate内部，0元。详见R01的集成验收说明。
-- [ ] **P1/P2/P3 · M1交易闭环** 组合经理结构化PortfolioOrder实际接入Valid回测、净值与同口径B1对比；不能只用sanity的硬编码反转回测代替。
-- [ ] **P5** 案例筛选/证据模板：红蓝修订、真实工具ReAct、诊断→修复复评、版本补丁（含失败）；宏观来源与金融常识说明。
-- [ ] **M1（11/22）** v0真实LLM内层+组合指令+Valid净值/B1；红蓝/ReAct/宏观案例有证据。11/18仍无Key或Blocker未清则升级为延期风险。
+- [x] **T01R + T02 + T03 共同完成条件**：预算保护、数据身份与共享缓存、历史版本回放、内核清单重建与架构/交接文档已全部串行合入验收。
+- [x] **T02R · P3** [预算与历史回放契约](tasks/T02R_budget_and_replay.md)：UTF-8+封装保守上界、三维分账、跨实例原子预留与未知计费保留、`v2` 请求缓存键及 `3a1765e` 无 Key 禁网回放（0 元）。
+- [x] **T03R · P2/P4** [统一数据身份与缓存](tasks/T03R_cache_identity.md)：`v4` `DataIdentity`、`data/qlib_manifest.json`、价格/成分篡改失效或读前拒绝、`Evaluator` 因子+标签同步失效、`ToolContext` A/B 隔离与 `init_qlib` 冲突保护（0 元）。
+- [x] **T04 · P1** [串行集成与 M1](tasks/T04_integration_and_m1.md)：启动前零费 preflight、45 项清单 `verify=[]`、全部设计文档与知识截止局限同步（0 元）。
+- [x] **T04 / 非空组合闭环**：人工预置经典四因子库 + Mock PM → 非空 `PortfolioOrder` → `linear_icir` & `lgbm` 信号 → Valid Qlib 481 日回测净值/8 指标及与 B1 同口径对比；`1/topk > max_weight` 显式拒绝、空库零交易已验证。
+- [x] **T04 / 正式非空门控冒烟**：真实数据 + Mock LLM，2 代 R=1，manifest 开启，预置 4 因子库确保 `MetaScorer` 非空执行 4 次、`paired_gate` 执行 2 次，仅输出设计标量，未执行 05。
+- [x] **M1（原计划 11/22，11/17 提前达成）**：真实内层 + 非空交易闭环 + Valid 净值/B1 对比 + 外层门控基础设施全部就位。
 
-### 待办（W2–W3）
+### 进行中 / 待办（W2–W3）
 
-- [ ] 夜间E1（计划11/25），先用T02真实调用延迟确认10h可行性；不以4秒单因子直接外推。
-- [ ] E2等预算对照、E3a–c消融；冻结v0/政策/数据口径后统一执行。
-- [ ] E4蜜罐及风险审计，保留所有失败代。
-- [ ] `05_final_test.py`统一锁箱入口实现；仅freeze后运行一次，开发01脚本不得绕过。
-- [ ] 报告/PPT、全新环境与无Key回放复现。
-
-### 已完成（仅已核事实）
-
-- [x] 真实INNER链路可运行，向量化正确，性能达标，历史成分过滤、当前manifest通过R01核查；标签/隔离/正式回测仍未验收。
-- [x] 方案文档（docs/design/00–04）。
-- [x] 代码骨架、基因组v0、配置、离线/合成测试。
+- [ ] **W2 主实验 E1（计划 11/25 启动）**：按 T04 分项实测修订调度（满负载预计 **1.0–1.6h 常规 / 1.8–2.6h 慢网**，高峰账面预计 3.8–7.5 元 <= `main_rsi` 11 元）。
+- [ ] **W2 等预算对照 E2（B2 & B3）**：待 E1 取得确切高峰口径支出 $C_{\text{E1}}$ 后，B2 按同 `PriceTable` 等额预算跑固定 `v0` 内层停止；B3 直接截取 B2 前 60 轮。
+- [ ] **W2 消融实验 E3a–d 与 E4 蜜罐审计**：事先固定配置与随机方向池序列。
+- [ ] **90+ 档核心实证缺口**：在 W2 真实付费运行中收集**真实 LLM 自主生成合法修复并通过复评提升**的案例（不以 T03 mock 修复或 T04 人工预置经典库替代）。
+- [ ] **W3 冻结与锁箱测试**：12/01 晚打 `freeze` tag 后一次性执行 `05_final_test.py`、生成 gap 曲线与图表、完成报告/PPT 与无 Key 回放复核。
+- [ ] **人类外部待办**：（1）核对 DeepSeek 控制台 T02 93 笔实际扣费；（2）补充固定数据包（`cn_data` 与 `data/macro/*.csv`）网盘/共享位置说明。
 
 ## 4. 决策日志（按时间倒序，追加不删）
 
 | 日期 | 决策 | 理由 | 影响 |
 |---|---|---|---|
+| 2026-11-17 | 启动前强制 `preflight_integrity`；M1 采用人工预置四因子库验收非空订单与正式非空 gate 冒烟；重估 E1 满负载为 1.0–2.6h，B2 按等额账本支出停止 | 防止清单失配时先跑付费现任内层再作废；区分接口闭环验收与自主发现；纠正 0 库早退样本的 35min 外推 | `runtime.py`, `meta/outer_loop.py`, `core/backtest.py`, `scripts/03_run_rsi.py`, `scripts/dev_m1_integration.py` |
+| 2026-11-17 | 建立 `v4` 统一 `DataIdentity`/`SegmentIdentity` 与 `data/qlib_manifest.json`；`init_qlib` 跟踪数据源状态，非验证对象禁共享 `_SHARED_MEMO` | 日历哈希无法检测价格 `.bin` 或成分表篡改；跨源/跨区间曾串值 | `core/data.py`, `core/evaluator.py`, `tools/context.py`, `scripts/build_data_manifest.py` |
+| 2026-11-17 | 输入 Token 采用 UTF-8 字节+协议封装严格上界；`budget_key`/`experiment`/`task_key` 三维分离 + `flock` 原子预留与未知计费保留；缓存键升至 `v2` 并用 `configs/replay/r007_t02_real_inner_v4.json` 绑定 `3a1765e` 禁网回放 | `len//3` 对中文/符号低估，跨实验名曾漏计同 `dev` 桶，SDK 曾有隐藏重试；历史录制与当前 T03 口径需显式隔离 | `core/budget.py`, `core/llm.py`, `scripts/02_run_inner.py`, `configs/replay/` |
+| 2026-11-17 | R02联合验收有条件通过；先T02R/T03R，P1/T04串行集成后再扩付费运行 | 138测通过但清单15项不匹配；预算和缓存有独立反例 | 不把三个结果报告当最终验收 |
+| 2026-11-17 | 历史回放绑定录制版本，当前HEAD不强行命中旧Prompt | 3a1765e禁网回放rounds/stats/PM完全一致；71a20c1在diag/s0合理CacheMiss | T02R提供版本包/入口，不放宽hash或联网补cache |
+| 2026-11-17 | 费用台账采用高峰价账面估算.3657444元，实际财务扣费待核 | 93笔usage重算相符；ledger有dev17笔/baseline76笔，均task=t02，REGISTRY归dev | T02R修budget_key聚合，保留旧流水不改写 |
+| 2026-11-17 | Test-B不宣称已超出知识截止 | 官方静态截止未知，版本名不能证明训练截止 | T04同步设计/报告局限，不据Meta/Test重切数据 |
 | 2026-11-16 | R01判T01不通过，T01R先修；一般因子读取与可信标签embargo缓冲必须分离 | 独立复现Train/Valid末两日标签全NaN，默认2日标签的缓冲原本合法 | T01R/P2；尚未改代码 |
 | 2026-11-16 | 禁止用真实MetaScorer作开发结构测试；基线开发CLI只许Valid；受限基线归正式门控/冻结后统一入口 | “仅看结构”仍计算受限IC，且01脚本存在默认Meta/无锁Final路径 | T01R；不提前跑Meta基线 |
 | 2026-11-16 | 推荐v0保持RankIC门槛.02，将日频RankICIR门槛改.10，正式E1/B2前一起冻结 | 4经典因子Valid IR=.067–.118，原.15全拒；.02/.10样例通过1/4，不代表全搜索通过率 | T02/P3待实施；不据Meta/Test调参 |
@@ -94,7 +90,7 @@
 | 2026-11-15 | `DataAccess.load_range` 增加 `_causal_qlib_query` 将 `query_end` 截断在 `end_index`，并修正 `test_a` 起点隔离期 | Qlib `LocalExpressionProvider` 默认按右窗口扩展读取 `end_index + rght_etd`，会使 `Ref($close, -1)` 绕过动态截断比较并在分段右边界产生前视泄漏；缓存键版本升至 `v2` | `core/data.py`, `tests/test_qlib_smoke.py` |
 | 2026-11-15 | `init_qlib` 默认 `kernels=1`；`cs_winsorize_mad` / `daily_ic` / `factor_autocorr` 改为矩阵向量化 + `Evaluator` 内存缓存；`run_backtest` 传入信号股票池 `codes` | 消除 macOS `spawn` 多进程开销与 `groupby.apply` 瓶颈，单因子评估（含 5 因子库相关性）降至冷启动 ~3.9s、缓存命中 ~0.45s；Factor-Valid 回测从加载全市场 6,166 股降至 ~320 股（~5.8s） | `core/data.py`, `core/evaluator.py`, `core/backtest.py` |
 | 2026-11-15 | 因子表示采用 Qlib 表达式 DSL，不用 Python 代码 | 安全、可静态查前视、Token 省；“改代码”的 RSI 发生在基因组的 policy 文件上 | `core/dsl.py` |
-| 2026-11-15 | 四段切分 + 5 日隔离期；Final-Test 为 2024-01 ~ 2026-09 | 元层选择需要独立验证期；Test-B 在 LLM 知识截止后 | `configs/base.yaml` |
+| 2026-11-15 | 四段切分 + 5 日隔离期；Final-Test 为 2024-01 ~ 2026-09 | 元层选择需要独立验证期；锁箱隔离防止测试期过拟合 | `configs/base.yaml` |
 | 2026-11-15 | 门控 τ_k = max(1.65, √(2 ln k))，NW 滞后 5 期 | 按试验次数加严，思想同 DSR | `core/gate.py` |
 | 2026-11-15 | 配对运行：同一库快照、同一 playbook 快照、同一种子 k；胜者的新因子并入全局库 | 降低方差，比较边际增量信息 | `meta/outer_loop.py` |
 | 2026-11-15 | 每代先跑现任版本，其统计供 Meta-Agent 使用；补丁无效时现任版本的新因子照样入库 | 无效补丁不浪费预算 | 同上 |
@@ -107,52 +103,62 @@
 
 | # | 问题 | 负责人 | 状态 |
 |---|---|---|---|
-| K1 | 归一复权口径已独立核5股首有效close=1；OHLC/VWAP同尺度，volume反向缩放、amount恒等式成立。原始手/股及千元绝对单位与来源版本未独立确证；raw change除权跳空影响涨跌停 | P2/P3/P4 | 关键尺度已核；披露与提示待T01R/T02/T03，见K12/K14 |
-| K2 | DeepSeek实际模型/单价/缓存与峰谷规则、知识截止日、延迟未核；base仍占位；需校准+三轮合计≤1元子限额 | P3 | T02 |
-| K3 | 日历至2026-09-30，2024后33月/666日完整，双基准全期3581日无NaN；模型知识截止和Test-B合理性须核，不可据测试表现选日期 | P2/P3 | 数据质量已核；模型待T02 |
-| K4 | InnerLoop.diagnoses仅本次有效，跨代refine缺旧诊断 | P3 | 待定；不阻断本周地基修复 |
-| K5 | context benchmark仍为成分等权均值，应走受保护core读取cfg中的SH000300指数 | P4/P2 | T03接入，T01R提供受限接口 |
-| K6 | 改受保护.py必须重建manifest；当前R01独立verify=[]。并行期间仅P1串行集成写清单；正式冒烟禁用--no-manifest | 全员/P1 | 规则 |
-| K7 | rolling_ic_trend的重叠窗口t值偏大，只作描述 | P4 | 保留披露 |
-| K8 | **失配已确认**：policy用rank_icir_valid（日频mean/std），4经典Valid=.1183/.0672/.0822/-.0905；.02/.15全拒。推荐.02/.10可放反转1/4，其余约束保留；不是承诺LLM搜索入库率 | P3/P1 | T02待实施；正式实验前预登记冻结 |
-| K9 | **Blocker**：因子截断共用于标签，Train/Valid末两日全NaN；需可信2日标签embargo缓冲，长h不得越活动段 | P2 | R01-01 / T01R |
-| K10 | **Blocker**：真实qlib结构测试调用MetaScorer计算Meta表现；P2“未计算”自述不成立，未见数值披露。本次初始全套也触发一次，发现后未重复 | P2 | R01-02 / T01R，改合成契约 |
-| K11 | **Blocker**：01基线默认Meta、可直读Final并保存表现，无freeze/锁箱；README旧命令会引导越界。尚未发现已运行Final的工件 | P2 | R01-03 / T01R |
-| K12 | Exchange用未复权change误判除权：SH600519 2014-06-25 raw -13.05% vs adjusted -1.72%；Valid有66个阈值分歧股票日待逐一核因 | P2 | R01-06 Major / T01R；旧净值暂定 |
-| K13 | Evaluator键缺可变配置、磁盘键缺provider/快照身份；1000键实测有界128项（非无限增长），但需修错误复用 | P2 | R01-07 Major / T01R |
-| K14 | README来源release/生成日期过强；mtime=2026-10-04不等于来源证明，00脚本未覆盖其全部断言；固定快照分享信息仍需补 | P2/人类 | R01-08 Major / T01R |
-| K15 | 单因子性能通过；10h整场仍依赖LLM平均延迟和诊断调用成本。120轮/约1236调用，20s均值时约8.4h，30s约11.8h（含1.5h计算代理假设） | P3/P4/P1 | T02/T03实测后修订调度；不降权限防线 |
+| K1 | 首日归一价格尺度已核，字段误用已补Prompt；绝对单位/上游固定release仍未独立确证 | P2/人类 | 披露已修，来源待补 |
+| K2 | 官方Flash高峰.04/2/8元每百万、thinking disabled已核；93笔真实usage可核，静态知识截止未知 | P3/P1 | 已完成 |
+| K3 | 官方静态知识截止未知；overview/experiments/README 已删除“Test-B确认在截止后”断言并列为模型记忆风险局限 | P1/P5 | T04已关闭文档冲突，保留方法论局限 |
+| K4 | diagnoses可记录未入库因子，空库refine找不到target；真实trace已披露 | P3 | Minor，保留观察 |
+| K5 | 基准已通过受保护core读SH000300，独立对照误差0 | P4/P2 | R02已关闭 |
+| K6 | 内核清单已串行重建（45项）且独立 `verify=[]` | P1 | T04已关闭（R02-01） |
+| K7 | rolling重叠t值只描述；宏观相关非因果、无vintage，均已注明 | P4/P5 | 保留局限 |
+| K8 | `.02/.10` 日频未年化 RankICIR 已在源码与 `02_architecture.md` 同步 | P3/P1 | T04已关闭 |
+| K9 | 默认标签末两日恢复：Train299/300、Valid300/300；长h受5日embargo约束 | P2 | R02已关闭 |
+| K10 | Meta结构测试已用合成provider；全套160测不触发真实Meta表现计算 | P2 | R02已关闭 |
+| K11 | 01开发CLI在init前拒绝所有非Valid段，默认Valid | P2 | R02已关闭 |
+| K12 | 除权阈值已改复权收益表达式，真实涨跌停/停牌测试通过；ST/20%板块仍统一.095简化 | P2 | R02关闭主要误判，保留制度局限 |
+| K13 | `v4` 快照覆盖日历+成分+特征二进制并带 `qlib_manifest.json` 校验；`Evaluator` 因子与标签缓存同步失效 | P2 | T03R已关闭（R02-05） |
+| K14 | 本地已具备 `data/qlib_manifest.json` 与 `macro_manifest.json`；外部助教网盘分享链接仍待人类补 | P2/人类 | 外部待办 |
+| K15 | 已按分项计时重估 E1 满负载为 1.0–2.6h；明确 B2 按等额账本支出停止、B3 截取前60轮；工具脚本已支持独立目录 | P1/P3 | T04已关闭（R02-07） |
+| K16 | `runtime.preflight_integrity` 与 `OuterLoop` 启动前零费校验已实装并单测通过 | P1 | T04已关闭（R02-01） |
+| K17 | UTF-8+封装保守上界、三维分账、`flock` 原子预留与未知计费保留已实装；反例均在 `backend.calls==0` 拦截 | P3 | T02R已关闭（R02-03） |
+| K18 | `ToolContext` 共享缓存已接入 `SegmentIdentity` `v4` 并禁非验证对象跨实例复用；A/B 对照零串值 | P2/P4 | T03R已关闭（R02-04） |
+| K19 | `configs/replay/r007_t02_real_inner_v4.json` 绑定 `3a1765e` 禁网无 Key 回放一致；`v2` 缓存纳入请求配置 | P3 | T02R已关闭（R02-02） |
+| K20 | `01_overview`/`02_architecture`/`03_experiments`/`README`/`HANDOFF` 已全面同步 | P1 | T04已关闭（R02-06） |
+| K21 | 非空订单→Valid 净值与正式非空 gate 冒烟已由预置经典库+mock 验收通过（M1达标）；**真实 LLM 自主修复→复评成功案例仍缺，待 W2 真实实验采集** | P1/P3/P5 | M1已闭环；90+真实自主修复待W2 |
 
-## 6. 预算台账（真实调用后更新）
+## 6. 预算台账（高峰价账面估算，实际扣费待控制台核对）
 
 | 预算键 | 上限（元） | 已花（元） | 备注 |
 |---|---|---|---|
-| dev | 8.0 | 0 | R01审查0元；T01R/T03各0；T02预分配≤1元，含校准/重试/三轮/组合经理，未支出、不另加预算 |
+| dev | 8.0 | **0.3657444** | T02共93笔、`task_key=t02`；`BudgetLedger` 通过 `LEGACY_TASK_TO_BUDGET_KEY` 将17笔`dev`+76笔`baseline_fixed_v0`全额归入`dev`；T01R/T03/R02/本次T02R+T03R+T04均为 **0元**；dev余额 `7.6342556` |
 | main_rsi | 11.0 | 0 | |
-| baseline_fixed_v0 | 10.0 | 0 | |
+| baseline_fixed_v0 | 10.0 | 0 | `budget_spent=0.0`（旧T02实验名记录已精确归`dev`，不占E2额度） |
 | abl_no_gate | 7.0 | 0 | |
 | abl_no_debate | 3.0 | 0 | |
 | abl_no_react | 3.0 | 0 | |
 | abl_no_recursion | 3.0 | 0 | P1 优先级，可舍弃 |
 | audit | 2.0 | 0 | |
 | final | 0.5 | 0 | |
-| **合计** | **47.5**（预留 2.5） | **0** | 真实数字以 `runs/LEDGER.jsonl` 为准；R01时文件不存在，REGISTRY只有空校准占位 |
+| **合计** | **47.5**（预留2.5） | **0.3657444** | 总50元余额 `49.6342556`；`LEDGER.jsonl` SHA-256 `5172a317b333994e7d75e6c19e54c184ac01cbe4bc5e9aba443a17d5a430ea1c` 未变；财务实扣待人类核 |
 
 ## 7. 常用命令
 
 ```bash
 source .venv/bin/activate
-python scripts/00_check_data.py             # 全时期仅质量，不算受限表现
-# 当前测试含真实Meta计算，修复前临时排除；T01R修好后恢复原样pytest -q / pytest -m qlib -q
-pytest -q --deselect tests/test_qlib_smoke.py::test_meta_scorer_structure_only
-pytest -m qlib -q --deselect tests/test_qlib_smoke.py::test_meta_scorer_structure_only
-python scripts/dev_eval_sanity.py --cold-bench   # 仅Train/Valid；现有标签/涨跌停问题未修前数值属暂定
-python scripts/02_run_inner.py --mock --synthetic --rounds 3 --run-name demo_inner
-python scripts/03_run_rsi.py --mock --synthetic --generations 2 --run-name demo_rsi --no-manifest
-python scripts/build_manifest.py            # P1串行集成，其他写入先暂停
+pytest -q                                        # 160 passed，零付费调用、零受限区间表现计算
+pytest -m qlib -q                                # 27 passed / 133 deselected
+python scripts/build_manifest.py                 # 重建受保护内核清单（45项），verify == []
+python scripts/build_data_manifest.py --verify-only   # 离线核验 Qlib 日历+成分+特征二进制快照
+python scripts/fetch_macro.py --verify-only           # 离线核验 4 条宏观 CSV 哈希清单
+# 版本绑定无 Key 禁网历史回放（复现 T02 R007 提交 3a1765e，输出至独立目录）
+python scripts/02_run_inner.py --historical-manifest configs/replay/r007_t02_real_inner_v4.json --run-name t02r_historical_replay_r007
+# 零费用 M1 验收：预置经典四因子库 -> Mock PM 非空订单 -> Valid 回测/B1 对比 + 2代真实非空正式 gate 冒烟
+python scripts/dev_m1_integration.py --mode all --portfolio-dir runs/t04_m1_portfolio_valid --gate-run-name t04_m1_gate_smoke --clean
+# 隔离目录运行评估与 8 工具基准
+python scripts/dev_eval_sanity.py --cold-bench
+python scripts/dev_tools_sanity.py --cold-bench --out-dir runs/t03r_tools_sanity
 ```
 
-**暂禁**：不要按旧日志/README命令提前跑01的meta_valid/final_test；不要以“结构检查”为由执行真实MetaScorer。T04仅经正式gate路径使用真实Meta，05只在freeze后一次。T01R测试修复完成前，原样全套绿不等于信息隔离通过。
+**铁律重申**：严禁开发期查看或分析 `meta_valid` 日序列/分年表现，严禁在 `freeze` 标签前执行 `05_final_test.py` 或读取 `final_test`，严禁在正式运行中使用 `--no-manifest`。
 
 ---
 
@@ -192,3 +198,21 @@ python scripts/build_manifest.py            # P1串行集成，其他写入先�
 - **花费**：0.00元；LLM API调用0次，账本无新支出。
 - **遗留 / 下一步**：T01R清标签/测试/基线入口Blocker和除权/缓存Major；T02补数据契约、建议.02/.10门槛、≤1元校准与真实三轮；T03真实指数/宏观/8工具；P1串行清单与HANDOFF集成，再做T04及M1交易闭环。
 - **需要别人注意**：当前代码未修，不能照旧P2日志提前跑Meta基线。信息隔离必须区分“未查看”与“未计算”；本审查也如实披露初始全套触发计算。M1仍可按期，Key与Blocker若11/18未就绪则升级风险。人类请本机配置Key/模型/endpoint并补固定数据快照来源；不要把Key发聊天。15:23末查检测到非本人修改的`.env.example`第2行Key字段（值未显示），已保留且不纳入建议提交；若为真实Key请移到被忽略的.env并恢复模板占位。
+
+
+### 2026-11-17 21:12 · Codex · 技术审查与规划负责人（R02）
+- **做了什么**：复审aaac37e后的T01R/T02/T03三提交与结果；独立全套/qlib/sanity/8工具/宏观hash验证；原始provider标签边界探针；预算/缓存4个零费反例；核93笔usage和ledger；恢复3a1765e到/tmp禁网无Key历史回放，rounds/stats/PM相同。总体有条件通过，主要实现属实、共同集成未完，列R02-01..07并拆T02R/T03R/T04。
+- **改动文件**：仅docs/handoff下R02审查报告、T02R/T03R/T04提示词和HANDOFF；代码/配置/基因组/测试未改，未commit/push。检查脚本/历史源码恢复均在/tmp；工具sanity复跑按脚本行为刷新runs/t03_*生成summary并追加mock trace，已在报告披露。
+- **测试**：138 passed in37.22s；qlib21 passed/117 deselected in35.04s；四因子/Valid回测/8工具/4缓存hash通过；verify为15项modified（未改清单）；当前HEAD历史cache回放失败，录制代码3a1765e回放成功。因子读取≤2021-12-31，合法标签缓冲≤2022-01-10，不计算Meta/Final表现。
+- **花费**：本轮0元、0API；历史T02高峰账面.3657444元，ledger93笔与SHA本轮不变，实际财务扣费待核。
+- **遗留 / 下一步**：T02R修预算/分账并打包历史回放，T03R修统一身份和shared memo，P1/T04串行清单/preflight/文档+非空PM净值+真实gate冒烟；11/22 M1仍可按期。
+- **需要别人注意**：不能把全套绿当清单有效；0入库不是违规，但不能当已有非空组合或90+真实自主修复证据。默认工具验收脚本固定输出目录会覆盖旧工件；后续增加独立目录。旧R01日志保留，其已修问题状态以上面R02为准。
+
+
+### 2026-11-17 22:28 · Antigravity · 修复与集成负责人（T02R + T03R + T04）
+- **做了什么**：串行完成 T02R、T03R、T04 全部修复与 M1 零费用联合验收——（1）修复预算最坏成本上界（UTF-8字节+封装开销）、三维分账（`budget_key`/`experiment`/`task_key`）、跨实例/跨进程 `flock` 原子预留与未知计费失败保留、禁用 SDK 隐藏重试，保留 93 笔历史流水只读映射至 `dev` 且对不可归属记录 fail-closed；（2）在 `core/data.py` 建立 `v4` 统一 `DataIdentity`/`SegmentIdentity` 与 `data/qlib_manifest.json`（覆盖日历+成分+特征二进制），统一接入 `DataAccess`、`Evaluator`（因子+标签双缓存）与 `ToolContext` `_SHARED_MEMO`，修复 `init_qlib` 多源切换/冲突拦截；（3）升级 `v2` 请求配置缓存键并隔离 `legacy_v1`，新建 `configs/replay/r007_t02_real_inner_v4.json` 实现 `3a1765e` 无 Key 禁网历史回放；（4）增加启动前 `preflight_integrity`，串行重建 `MANIFEST.sha256.json`（`verify=[]`），同步全部设计文档与知识截止局限；（5）实现 `execute_portfolio_order` 约束校验与空库零交易，用明确标明的预置经典四因子库 + Mock PM 完成 Valid 回测与 B1 对比，并完成 2 代 R=1 真实数据非空正式 gate 冒烟（仅输出标量）；未 commit/push。
+- **改动文件**：`alphagodel/{runtime.py,core/{budget.py,llm.py,mock_llm.py,data.py,evaluator.py,backtest.py,MANIFEST.sha256.json},tools/context.py,meta/outer_loop.py}`, `scripts/{02_run_inner.py,03_run_rsi.py,calibrate_llm_price.py,dev_tools_sanity.py,build_data_manifest.py,dev_m1_integration.py}`, `configs/{base.yaml,exp/t04_smoke.yaml,replay/r007_t02_real_inner_v4.json}`, `data/{README.md,qlib_manifest.json}`, `tests/{test_t02r_regressions.py,test_t03r_cache_identity.py,test_runtime_preflight.py,test_m1_integration.py}`, `README.md`, `docs/design/{01_overview.md,02_architecture.md,03_experiments.md}`, `docs/handoff/{HANDOFF.md,results/T02R_T03R_T04_integrated_result.md}`
+- **测试**：`pytest -q` → **160 passed in 76.46s**；`pytest -m qlib -q` → **27 passed, 133 deselected in 72.55s**；`verify(MANIFEST) == []`；`build_data_manifest.py --verify-only` OK；`fetch_macro.py --verify-only` 4/4 OK；`3a1765e` 禁网回放 `rounds/stats/PM` 全一致；M1 非空回测与 2 代正式 gate 冒烟全部通过。
+- **花费**：**0.00 元**（0 次真实 API 调用，`runs/LEDGER.jsonl` 保持 93 笔 / SHA-256 不变）
+- **遗留 / 下一步**：进入 W2 正式付费实验（E1 12代主实验、B2 等预算对照及前60轮截取 B3、E3 消融、E4 蜜罐审计），在真实运行中采集 90+ 档所需的自主合法修复→复评提升案例；人类核对控制台实扣金额并补充外部数据包分享位置。
+- **需要别人注意**：（1）预置经典四因子库与 T03 mock 修复轨迹仅证明工程闭环，汇报时严禁宣称为真实 LLM 自主发现；（2）修改任何受保护目录文件后必须重跑 `python scripts/build_manifest.py`，否则启动前 preflight 会立即中止运行。

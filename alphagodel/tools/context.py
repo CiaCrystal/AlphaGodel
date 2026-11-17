@@ -1,11 +1,13 @@
 """ToolContext: everything a diagnosis tool may read, strictly restricted to INNER segments.
 
 Production: ``ToolContext.from_data(cfg, data, expr, library_exprs)`` validates ``AccessLevel.INNER``,
-uses ``DataAccess.forward_return`` for embargo-buffered holding horizons, and ``DataAccess.benchmark_return``
-for the named index benchmark (``SH000300``).
+consumes ``DataAccess.segment_identity`` + ``PreprocessIdentity`` (v4) for cross-instance memoization,
+and disables cross-instance cache sharing whenever ``data`` is not a kernel-verified ``DataAccess``
+instance. Uses ``DataAccess.forward_return`` for embargo-buffered holding horizons and
+``DataAccess.benchmark_return`` for the named index benchmark (``SH000300``).
 Tests: construct ``ToolContext`` directly with synthetic series via the ``provider`` callable.
 
-Owner: P4. Status: Implemented and verified on real Qlib INNER segments (Factor-Train / Factor-Valid).
+Owner: P4 (repaired with P2 in T03R).
 """
 from __future__ import annotations
 
@@ -18,8 +20,8 @@ from alphagodel.core.evaluator import daily_ic
 
 INNER_SEGMENTS = ("factor_train", "factor_valid")
 
-# Bounded cross-instance memory cache for static / library / label / benchmark series in production runs.
-# Keyed by (data_fingerprint, kind, item_key, seg) so config or snapshot changes never hit stale values.
+# Bounded cross-instance memory cache for verified DataAccess production runs (v4 identity contract).
+# Keyed by (CACHE_SCHEMA_VERSION, SegmentIdentity, [PreprocessIdentity,] kind, item_key).
 _SHARED_MEMO: Dict[Tuple[Any, ...], pd.Series] = {}
 _SHARED_MAX_ITEMS = 128
 
@@ -48,6 +50,7 @@ class ToolContext:
         fwd_provider: Optional[Callable[[int, str], pd.Series]] = None,
         prep_provider: Optional[Callable[[str, str], pd.Series]] = None,
         benchmark_name: str = "benchmark",
+        state_token_fn: Optional[Callable[[str], Any]] = None,
     ):
         """``provider(expr, segment) -> Series(datetime, instrument)``; ``benchmark_provider(segment) -> Series(datetime)``."""
         self._provider = provider
@@ -58,6 +61,7 @@ class ToolContext:
         self.macro_dir = macro_dir
         self._fwd = fwd_provider
         self.benchmark_name = benchmark_name
+        self._state_token_fn = state_token_fn
         self._memo: Dict[Tuple[Any, ...], Any] = {}
         self.stats: Dict[str, int] = {
             "provider_calls": 0,
@@ -71,9 +75,12 @@ class ToolContext:
         if seg not in INNER_SEGMENTS:
             raise PermissionError(f"tools may only read {INNER_SEGMENTS}, got '{seg}'")
 
+    def _state_tok(self, seg: str) -> Any:
+        return self._state_token_fn(seg) if self._state_token_fn is not None else seg
+
     def _get_raw(self, expr: str, seg: str) -> pd.Series:
         self._check_seg(seg)
-        k = ("raw", expr, seg)
+        k = ("raw", expr, seg, self._state_tok(seg))
         if k in self._memo:
             self.stats["memo_hits"] += 1
             return self._memo[k]
@@ -85,7 +92,7 @@ class ToolContext:
         self._check_seg(seg)
         if self._prep_provider is None:
             return self._get_raw(expr, seg)
-        k = ("prep", expr, seg)
+        k = ("prep", expr, seg, self._state_tok(seg))
         if k in self._memo:
             self.stats["memo_hits"] += 1
             return self._memo[k]
@@ -105,7 +112,7 @@ class ToolContext:
         h_int = int(h)
         if h_int < 1:
             raise ValueError(f"holding horizon h must be >= 1, got {h}")
-        k = ("fwd", h_int, seg)
+        k = ("fwd", h_int, seg, self._state_tok(seg))
         if k in self._memo:
             self.stats["memo_hits"] += 1
             return self._memo[k]
@@ -124,7 +131,7 @@ class ToolContext:
         self._check_seg(seg)
         if self._bench is None:
             raise RuntimeError("benchmark provider not configured")
-        k = ("bench", seg)
+        k = ("bench", seg, self._state_tok(seg))
         if k in self._memo:
             self.stats["memo_hits"] += 1
             return self._memo[k]
@@ -135,7 +142,7 @@ class ToolContext:
     def daily_rank_ic(self, seg: str = "factor_valid", h: int = 1, min_stocks: int = 10) -> pd.Series:
         """Memoised daily Spearman RankIC series for reuse across ReAct steps."""
         self._check_seg(seg)
-        k = ("dic", seg, int(h), int(min_stocks))
+        k = ("dic", seg, int(h), int(min_stocks), self._state_tok(seg))
         if k in self._memo:
             self.stats["memo_hits"] += 1
             return self._memo[k]
@@ -158,9 +165,10 @@ class ToolContext:
         use_shared_cache: bool = True,
     ) -> "ToolContext":
         """Production constructor. Strictly enforces ``data.level == AccessLevel.INNER``."""
+        import json as _json
         from alphagodel.config import resolve_path
         from alphagodel.core import dsl
-        from alphagodel.core.data import AccessLevel
+        from alphagodel.core.data import CACHE_SCHEMA_VERSION, AccessLevel, DataAccess, PreprocessIdentity
         from alphagodel.core.evaluator import preprocess
 
         if getattr(data, "level", None) != AccessLevel.INNER:
@@ -168,18 +176,16 @@ class ToolContext:
                 f"ToolContext.from_data requires AccessLevel.INNER, got {getattr(data, 'level', None)!r}"
             )
 
-        ev_cfg = cfg.get("evaluator", {})
-        bm_name = str(cfg.get("data", {}).get("benchmark", "SH000300"))
-        snap_id = data._snapshot_id() if hasattr(data, "_snapshot_id") else "default"
-        data_fp = (
-            str(getattr(data, "cache_dir", "")),
-            str(getattr(data, "market", "")),
-            str(snap_id),
-            bm_name,
-            str(ev_cfg.get("winsorize", "mad")),
-            float(ev_cfg.get("mad_k", 5.0)),
-            bool(ev_cfg.get("zscore", True)),
-        )
+        # Cross-instance _SHARED_MEMO is strictly restricted to kernel-verified DataAccess instances.
+        # Unverified fake/duck-typed data objects never share cross-instance memo entries (fail closed).
+        verified_data = isinstance(data, DataAccess)
+        can_share = bool(use_shared_cache and verified_data)
+
+        def _state_token(seg: str) -> Any:
+            prep_id = PreprocessIdentity.from_config(cfg)
+            if verified_data:
+                return (data.segment_identity(seg), prep_id)
+            return ("unverified", id(data), _json.dumps(cfg.get("data", {}), sort_keys=True, default=str), prep_id, seg)
 
         def _guard_no_lookahead(expr: str) -> None:
             chk = dsl.check_with_config(expr, cfg)
@@ -189,37 +195,52 @@ class ToolContext:
         def raw_provider(expr: str, seg: str) -> pd.Series:
             cls._check_seg(seg)
             _guard_no_lookahead(expr)
-            sk = (data_fp, "raw", expr, seg)
-            if use_shared_cache and sk in _SHARED_MEMO:
-                return _SHARED_MEMO[sk]
-            s = data.load({"x": expr}, seg)["x"]
-            return _shared_put(sk, s) if use_shared_cache else s
+            if can_share:
+                seg_id = data.segment_identity(seg)
+                sk = (CACHE_SCHEMA_VERSION, seg_id, "raw", expr)
+                if sk in _SHARED_MEMO:
+                    return _SHARED_MEMO[sk]
+                s = data.load({"x": expr}, seg)["x"]
+                return _shared_put(sk, s)
+            return data.load({"x": expr}, seg)["x"]
 
         def prep_provider(expr: str, seg: str) -> pd.Series:
             cls._check_seg(seg)
             _guard_no_lookahead(expr)
-            sk = (data_fp, "prep", expr, seg)
-            if use_shared_cache and sk in _SHARED_MEMO:
-                return _SHARED_MEMO[sk]
-            s = preprocess(data.load({"x": expr}, seg)["x"], cfg)
-            return _shared_put(sk, s) if use_shared_cache else s
+            prep_id = PreprocessIdentity.from_config(cfg)
+            if can_share:
+                seg_id = data.segment_identity(seg)
+                sk = (CACHE_SCHEMA_VERSION, seg_id, prep_id, "prep", expr)
+                if sk in _SHARED_MEMO:
+                    return _SHARED_MEMO[sk]
+                s = preprocess(data.load({"x": expr}, seg)["x"], cfg)
+                return _shared_put(sk, s)
+            return preprocess(data.load({"x": expr}, seg)["x"], cfg)
 
         def fwd_provider(h: int, seg: str) -> pd.Series:
             cls._check_seg(seg)
-            sk = (data_fp, "fwd", int(h), seg)
-            if use_shared_cache and sk in _SHARED_MEMO:
-                return _SHARED_MEMO[sk]
-            s = data.forward_return(int(h), seg)
-            return _shared_put(sk, s) if use_shared_cache else s
+            if can_share:
+                seg_id = data.segment_identity(seg)
+                sk = (CACHE_SCHEMA_VERSION, seg_id, "fwd", int(h))
+                if sk in _SHARED_MEMO:
+                    return _SHARED_MEMO[sk]
+                s = data.forward_return(int(h), seg)
+                return _shared_put(sk, s)
+            return data.forward_return(int(h), seg)
 
         def bench_provider(seg: str) -> pd.Series:
             cls._check_seg(seg)
-            sk = (data_fp, "bench", bm_name, seg)
-            if use_shared_cache and sk in _SHARED_MEMO:
-                return _SHARED_MEMO[sk]
-            s = data.benchmark_return(seg, benchmark=bm_name)
-            return _shared_put(sk, s) if use_shared_cache else s
+            bm_cur = str(cfg.get("data", {}).get("benchmark", "SH000300"))
+            if can_share:
+                seg_id = data.segment_identity(seg)
+                sk = (CACHE_SCHEMA_VERSION, seg_id, "bench", bm_cur)
+                if sk in _SHARED_MEMO:
+                    return _SHARED_MEMO[sk]
+                s = data.benchmark_return(seg, benchmark=bm_cur)
+                return _shared_put(sk, s)
+            return data.benchmark_return(seg, benchmark=bm_cur)
 
+        bm_name = str(cfg.get("data", {}).get("benchmark", "SH000300"))
         resolved_macro = macro_dir if macro_dir is not None else resolve_path(
             cfg.get("data", {}).get("macro_dir", "data/macro")
         )
@@ -232,4 +253,5 @@ class ToolContext:
             fwd_provider=fwd_provider,
             prep_provider=prep_provider,
             benchmark_name=bm_name,
+            state_token_fn=_state_token,
         )

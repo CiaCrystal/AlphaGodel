@@ -1,0 +1,36 @@
+{
+  "calendar_day_sha256_16": "941cdb775ed173b1",
+  "calendars": {
+    "day.txt": "941cdb775ed173b1add3f5d402e14e3d199ce99b036a9555ce8b77a352461396",
+    "day_future.txt": "fda35acf26ca0e83424f71b113d4f1c1b5f260a863046be23b34df33d777d393"
+  },
+  "dataset_snapshot_id": "d7c6470aa4d3eb9a77ad8435",
+  "dataset_snapshot_sha256": "d7c6470aa4d3eb9a77ad843572d8fd2eb2ea6e0b5c828963c05858e4cf17fd2a",
+  "instruments": {
+    "all.txt": "cac46b73dc1712ea49dd7a3e0091942ab364a0c128071cfb7a17e75d3dd19918",
+    "csi1000.txt": "301fdd634bad134b563ac71bf23d6eeb72d628fb6e4289880660a46858d88ccb",
+    "csi300.txt": "6eb3e764815e5957a84d833e0de3f34d5f816e823c7fd05617340c8eca17737a",
+    "csi500.txt": "fd74d8ab971cc0f65e0d3aa320885c999c713b0110da65fae27d288f4b311618",
+    "csi800.txt": "898a4b1d10e8b3141b580c2512f053309cbc08515008cc49abe5830a070e4525",
+    "csiall.txt": "f755b35c960ec605fd0fa8a76df23cbdb950b1c0227acdfe5b530b237a8e739d"
+  },
+  "markets": {
+    "csi300": {
+      "feature_bytes": 181126200,
+      "feature_files": 9500,
+      "features_sha256": "d893758250f42043934f95a42e3ee38bae59402ca2b182b13cf5613082708fa9",
+      "instrument_file": "csi300.txt",
+      "instrument_sha256": "6eb3e764815e5957a84d833e0de3f34d5f816e823c7fd05617340c8eca17737a",
+      "unique_instruments_with_benchmarks": 951
+    },
+    "csi500": {
+      "feature_bytes": 338022960,
+      "feature_files": 18040,
+      "features_sha256": "6efe63a376ada14bf7529a26d9c8a04911bbcb0776c9a79b293444fa33b3db74",
+      "instrument_file": "csi500.txt",
+      "instrument_sha256": "fd74d8ab971cc0f65e0d3aa320885c999c713b0110da65fae27d288f4b311618",
+      "unique_instruments_with_benchmarks": 1804
+    }
+  },
+  "schema_version": "qlib_manifest_v1"
+}

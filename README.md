@@ -57,8 +57,14 @@ pytest -q
 python scripts/02_run_inner.py --mock --synthetic --rounds 3 --run-name demo_inner
 python scripts/03_run_rsi.py  --mock --synthetic --generations 2 --run-name demo_rsi --no-manifest
 
-# 4) real runs (lock the kernel first)
+# 4) offline manifest & historical replay checks (zero cost, no API key needed)
 python scripts/build_manifest.py
+python scripts/build_data_manifest.py --verify-only
+python scripts/fetch_macro.py --verify-only
+python scripts/02_run_inner.py --historical-manifest configs/replay/r007_t02_real_inner_v4.json --run-name t02r_historical_replay_r007
+python scripts/dev_m1_integration.py --mode all --clean
+
+# 5) real runs (lock the kernel first)
 python scripts/calibrate_llm_price.py --n 20             # day 1: calibrate price
 python scripts/01_baseline_alpha158.py --eval-segment factor_valid
 python scripts/03_run_rsi.py --config configs/exp/main_rsi.yaml
@@ -97,9 +103,9 @@ Systematically audited by [00_check_data.py](scripts/00_check_data.py) on `data/
 - **Price Adjustment**: `$open, $high, $low, $close, $vwap` are backward-adjusted; ex-rights dates (e.g. `SH600519` on `2014-06-25`) have continuous backward-adjusted prices without mechanical cliff drops. `$change` stores raw unadjusted price change.
 
 ### 3. Unknown Upstream Aspects & Snapshot Identity
-- **Upstream Provenance**: Upstream binary generation pipeline from raw exchanges is not verifiable from local binary files alone.
-- **Timestamp Caveat**: Filesystem timestamp `2026-10-04` is the mtime of unzipped binary files, not cryptographic proof of vendor release date.
-- **Snapshot Identity**: Fixed dataset snapshot identity hash is `941cdb775ed173b1` (derived from `calendars/day.txt` SHA-256), incorporated into `DataAccess` disk cache keys (`v3`).
+- **Upstream Provenance**: Upstream binary generation pipeline from raw exchanges is not verifiable from local binary files alone; canonical zipped snapshot sharing path for external reproduction remains to be populated by humans before final freeze.
+- **Timestamp & Cutoff Caveat**: Filesystem timestamp `2026-10-04` is the mtime of unzipped binary files, not cryptographic proof of vendor release date. Official static pre-training knowledge cutoff for `DeepSeek-V4.1-Flash-1017` is not publicly disclosed; `Test-B` (`2025-01..2026-09`) is NOT claimed to be guaranteed post-cutoff, and overfitting protection relies on kernel lockbox permissions, zero test feedback, and offline runtime execution.
+- **Snapshot Identity (`v4`)**: Verified via [qlib_manifest.json](data/qlib_manifest.json) (`dataset_snapshot_id=d7c6470aa4d3eb9a77ad8435`), combining `calendars/day.txt` (`941cdb775ed173b1`), constituent tables (`csi300`: `6eb3e764815e5957`), and universe/benchmark `*.bin` feature digests (`csi300`: `d273cffb738444d917d5f4d3`). Calendar hash alone is never treated as a full dataset snapshot.
 
 ## Team
 

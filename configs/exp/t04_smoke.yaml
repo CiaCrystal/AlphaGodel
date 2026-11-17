@@ -1,0 +1,9 @@
+inherit: ../base.yaml
+experiment:
+  name: t04_m1_gate_smoke
+  budget_key: dev
+  description: "T04 M1 formal gate smoke verification (real Qlib data + MockBackend, preset 4-factor library, R=1, 2 generations, manifest enforced)"
+inner:
+  rounds_per_run: 1
+outer:
+  generations: 2

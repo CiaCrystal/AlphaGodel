@@ -1,0 +1,48 @@
+{
+  "schema_version": "historical_replay_manifest_v1",
+  "run_id": "R007",
+  "recorded_at": "2026-11-16",
+  "recorded_run_dir": "runs/t02_real_inner_v4",
+  "git_commit": "3a1765eb57a987cd3f023aacbec7c48aca0e1d61",
+  "config_path": "configs/exp/baseline_fixed_v0.yaml",
+  "genome_path": "genomes/v0",
+  "genome_tree_sha256": "765dfabeaab8a1ebb093feae23a0cdd7f8788c08b5f5b01f06e938a79e050985",
+  "rounds": 3,
+  "call_portfolio_manager": true,
+  "cache_source": "runs/t02_real_inner_v4/llm_cache.jsonl",
+  "cache_sha256": "fd8b033b9d730a29ba6e275fc23b1874944f287d9947cdae7953c515171a3494",
+  "cache_records": 21,
+  "cache_protocol": "legacy_v1",
+  "request_settings": {
+    "model": "deepseek-flash",
+    "temperature": 0.7,
+    "max_tokens": 1200,
+    "thinking": "disabled",
+    "json_mode": true
+  },
+  "data_snapshot": {
+    "provider_uri": "data/qlib_data/cn_data",
+    "market": "csi300",
+    "benchmark": "SH000300",
+    "content_digest": "d273cffb738444d917d5f4d3",
+    "calendar_digest": "941cdb775ed173b1",
+    "constituents_digest": "6eb3e764815e5957",
+    "qlib_manifest_path": "data/qlib_manifest.json"
+  },
+  "macro_snapshot": {
+    "macro_manifest_path": "data/macro/macro_manifest.json",
+    "macro_manifest_sha256": "f31528ab4ea17b4d3a5916de1ca3210f4b705320855e8b9070bbb84367312b42",
+    "note": "R007 Round 0 invoked rolling_ic_trend, ic_by_regime, and ic_horizon_curve (0 macro CSV reads)."
+  },
+  "initial_state": {
+    "library_entries": 0,
+    "playbook_bullets": 0
+  },
+  "expected_artifacts": {
+    "inner_result_path": "runs/t02_real_inner_v4/inner_result.json",
+    "inner_result_sha256": "512fc35aa7b22aa513b146c7e1ce1fcb9e0db6b4a58b3d735e6935b8a05b7b09",
+    "portfolio_order_path": "runs/t02_real_inner_v4/portfolio_order.json",
+    "portfolio_order_sha256": "8cc7f6d2f6199226cc4ab6971282cec4c1029d3f67e15d25d5b8cc87caf0bbb6"
+  },
+  "scope_disclosure": "Historical deterministic replay bound to recording commit 3a1765e (pre-T03 diagnostician prompt and pre-T03 benchmark/tool observations). Reproduces the recorded 21 DeepSeek-Flash calls offline with 0 API keys and 0 RMB; does NOT represent a new experiment under current HEAD T03 tool semantics."
+}

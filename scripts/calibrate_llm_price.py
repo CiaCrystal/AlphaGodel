@@ -22,6 +22,7 @@ from alphagodel.config import load_config, resolve_path  # noqa: E402
 from alphagodel.core.budget import BudgetLedger, PriceTable  # noqa: E402
 from alphagodel.core.llm import LLMResponse, build_client, parse_json_object  # noqa: E402
 from alphagodel.meta.genome import Genome  # noqa: E402
+from alphagodel.runtime import preflight_integrity  # noqa: E402
 
 
 def parse_args():
@@ -30,17 +31,21 @@ def parse_args():
     ap.add_argument("--task-budget-rmb", type=float, default=1.00, help="Task sub-budget cap in RMB (default: 1.00)")
     ap.add_argument("--task-key", type=str, default="t02", help="Task key for subcap tracking (default: t02)")
     ap.add_argument("--budget-key", type=str, default="dev", help="Budget key in config (default: dev)")
+    ap.add_argument("--experiment-name", type=str, default=None, help="Distinct experiment name (default: calib_<budget_key>)")
     ap.add_argument("--cache-path", type=str, default=None, help="Path to LLM cache file")
     ap.add_argument("--mock", action="store_true", help="Use MockBackend for offline testing")
     ap.add_argument("--no-probe", action="store_true", help="Skip connectivity probe")
+    ap.add_argument("--no-manifest", action="store_true", help="Skip kernel integrity check (dev only)")
+    ap.add_argument("--manifest-path", type=str, default=None, help="Override kernel manifest path")
     return ap.parse_args()
 
 
 def main():
     args = parse_args()
     cfg = load_config("configs/base.yaml")
+    preflight_integrity(cfg, no_manifest=args.no_manifest, manifest_override=args.manifest_path)
     cfg["experiment"] = {
-        "name": args.budget_key,
+        "name": args.experiment_name or f"calib_{args.budget_key}",
         "budget_key": args.budget_key,
         "task_key": args.task_key,
     }
