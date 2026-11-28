@@ -73,7 +73,8 @@ class Diagnostician(BaseAgent):
             args = raw_args if isinstance(raw_args, dict) else {}
             obs = call_tool(str(action), args, ctx)
             evidence_log.append({"tool": str(action), "args": args, "observation": obs})
-            self.tracer.log("tool_call", role=self.role, tag=call_tag, tool=str(action), args=args, observation=obs)
+            self.tracer.log("tool_call", role=self.role, tag=call_tag, step=step,
+                            tool=str(action), args=args, observation=obs)
             history += [
                 {"role": "user", "content": msg},
                 {"role": "assistant", "content": json.dumps(obj, ensure_ascii=False)},

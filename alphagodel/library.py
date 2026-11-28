@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from alphagodel.schemas import FactorCard, FactorReport
+from alphagodel.core.tracelog import write_json_atomic
 
 
 @dataclass
@@ -70,23 +71,26 @@ class FactorLibrary:
         }
 
     # ---------- persistence ----------
-    def save(self, path: str | Path) -> None:
-        data = {
+    def to_dict(self) -> Dict[str, Any]:
+        return {
             fid: {"card": e.card.to_dict(), "report": e.report.to_dict(), "generation": e.generation}
             for fid, e in self.entries.items()
         }
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def save(self, path: str | Path) -> None:
+        write_json_atomic(Path(path), self.to_dict())
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "FactorLibrary":
+        lib = cls()
+        for d in data.values():
+            lib.add(FactorCard.from_dict(d["card"]), FactorReport.from_dict(d["report"]), d.get("generation", 0))
+        return lib
 
     @classmethod
     def load(cls, path: str | Path) -> "FactorLibrary":
-        lib = cls()
         p = Path(path)
-        if not p.exists():
-            return lib
-        for fid, d in json.loads(p.read_text(encoding="utf-8")).items():
-            lib.add(FactorCard.from_dict(d["card"]), FactorReport.from_dict(d["report"]), d.get("generation", 0))
-        return lib
+        return cls.from_dict(json.loads(p.read_text(encoding="utf-8"))) if p.exists() else cls()
 
 
 def _count(xs: List[str]) -> Dict[str, int]:

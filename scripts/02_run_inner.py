@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -22,8 +23,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from alphagodel.agents.portfolio_manager import PortfolioManager  # noqa: E402
 from alphagodel.config import PROJECT_ROOT, load_config, resolve_path  # noqa: E402
+from alphagodel.core.budget import BudgetAttributionError, BudgetExceeded  # noqa: E402
 from alphagodel.core.data import compute_dataset_snapshot  # noqa: E402
 from alphagodel.core.integrity import sha256_file  # noqa: E402
+from alphagodel.core.tracelog import write_json_atomic  # noqa: E402
 from alphagodel.library import FactorLibrary  # noqa: E402
 from alphagodel.meta.genome import Genome  # noqa: E402
 from alphagodel.meta.stats import summarize_rounds  # noqa: E402
@@ -33,9 +36,11 @@ from alphagodel.runtime import (  # noqa: E402
     make_inner_factory,
     make_qlib_components,
     make_runtime,
+    prepare_run_dir,
     preflight_integrity,
     write_run_manifest,
 )
+from alphagodel.schemas import Diagnosis, InnerRunResult, RoundLog  # noqa: E402
 
 
 def _run_historical_manifest(manifest_file: Path, run_name: str | None) -> None:
@@ -234,13 +239,14 @@ def _run_historical_manifest(manifest_file: Path, run_name: str | None) -> None:
     print(json.dumps(verification, ensure_ascii=False, indent=2))
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/exp/baseline_fixed_v0.yaml")
     ap.add_argument("--genome", default="genomes/v0")
     ap.add_argument("--rounds", type=int, default=None, help="default: experiment.total_rounds or inner.rounds_per_run")
     ap.add_argument("--mock", action="store_true", help="offline MockBackend LLM (zero cost)")
     ap.add_argument("--replay", action="store_true", help="read LLM responses from cache only")
+    ap.add_argument("--resume", action="store_true", help="resume the last completed round using the recorded cache")
     ap.add_argument("--legacy-cache-v1", action="store_true", help="explicitly opt into pre-T02R v1 cache key lookup")
     ap.add_argument("--historical-manifest", type=str, default=None, help="version-bound historical replay manifest JSON")
     ap.add_argument("--synthetic", action="store_true", help="synthetic evaluator/tools (no Qlib)")
@@ -252,7 +258,6 @@ def main():
     ap.add_argument("--cache-source", type=str, default=None, help="Path to pre-existing cache file to preload into run cache")
     ap.add_argument("--no-manifest", action="store_true", help="skip kernel integrity check (dev only)")
     ap.add_argument("--manifest-path", type=str, default=None, help="override kernel manifest path")
-    ap.add_argument("--allow-nonempty-replay-state", action="store_true", help="allow replay over existing library/playbook")
     args = ap.parse_args()
 
     if args.historical_manifest:
@@ -265,40 +270,22 @@ def main():
     if args.task_key:
         cfg.setdefault("experiment", {})["task_key"] = args.task_key
     if args.task_budget_rmb is not None:
+        if not math.isfinite(args.task_budget_rmb) or args.task_budget_rmb <= 0:
+            ap.error("--task-budget-rmb must be finite and positive")
         cfg.setdefault("budget", {})["task_subcap_rmb"] = args.task_budget_rmb
+    if args.rounds is not None and args.rounds < 0:
+        ap.error("--rounds must be nonnegative")
 
     # Upfront zero-cost kernel integrity preflight BEFORE creating backend/ledger or running inner loop
     manifest_path = preflight_integrity(cfg, no_manifest=args.no_manifest, manifest_override=args.manifest_path)
 
     exp_name = cfg["experiment"]["name"]
     run_dir = resolve_path(cfg["project"]["runs_dir"]) / (args.run_name or exp_name)
-    if args.replay and not args.allow_nonempty_replay_state:
-        existing_lib = FactorLibrary.load(run_dir / "library.json")
-        existing_pb = Playbook.load(run_dir / "playbook.json")
-        if len(existing_lib) > 0 or len(existing_pb.bullets) > 0:
-            raise RuntimeError(
-                f"Refusing to start --replay in {run_dir} with non-empty library ({len(existing_lib)}) "
-                f"or playbook ({len(existing_pb.bullets)}); use a fresh --run-name."
-            )
-
-    run_dir.mkdir(parents=True, exist_ok=True)
-    if args.cache_source:
-        src_cache = resolve_path(args.cache_source)
-        if not src_cache.is_file():
-            raise FileNotFoundError(f"Cache source file does not exist: {src_cache}")
-        dst_cache = run_dir / "llm_cache.jsonl"
-        if src_cache.resolve() != dst_cache.resolve():
-            shutil.copyfile(src_cache, dst_cache)
-        if args.replay and not args.mock:
-            for line in src_cache.read_text(encoding="utf-8").splitlines():
-                if line.strip():
-                    try:
-                        rec = json.loads(line)
-                        if rec.get("model") == "mock":
-                            args.mock = True
-                        break
-                    except Exception:
-                        pass
+    prepare_run_dir(run_dir, resume=args.resume, cache_source=args.cache_source)
+    if args.replay and not args.mock and (run_dir / "llm_cache.jsonl").exists():
+        with (run_dir / "llm_cache.jsonl").open(encoding="utf-8") as f:
+            first = next((line for line in f if line.strip()), None)
+        args.mock = first is not None and json.loads(first).get("model") == "mock"
 
     rt = make_runtime(
         cfg,
@@ -319,8 +306,14 @@ def main():
 
     genome_dir = resolve_path(args.genome)
     genome = Genome.load(genome_dir)
-    playbook = Playbook.load(rt.run_dir / "playbook.json")
-    library = FactorLibrary.load(rt.run_dir / "library.json")
+    checkpoint = rt.run_dir / "checkpoint.json"
+    state = json.loads(checkpoint.read_text(encoding="utf-8")) if args.resume and checkpoint.is_file() else {}
+    library = FactorLibrary.from_dict(state.get("library", {}))
+    playbook = Playbook.from_dict(state.get("playbook", {}))
+    completed = state.get("rounds", [])
+    invocation = {"config": args.config, "genome": args.genome, "rounds": args.rounds,
+                  "task_budget_rmb": args.task_budget_rmb, "task_key": args.task_key,
+                  "budget_key": args.budget_key, "call_portfolio_manager": args.call_portfolio_manager}
     write_run_manifest(
         rt.run_dir,
         cfg,
@@ -333,26 +326,55 @@ def main():
         synthetic=args.synthetic,
         legacy_cache_protocol=args.legacy_cache_v1,
         manifest_path=manifest_path,
+        invocation=invocation,
+        resume=args.resume,
     )
 
-    rounds = args.rounds or cfg["experiment"].get("total_rounds") or cfg["inner"]["rounds_per_run"]
-
+    rounds = args.rounds if args.rounds is not None else cfg["experiment"].get("total_rounds", cfg["inner"]["rounds_per_run"])
     inner = make_inner_factory(rt, evaluator, ctx_factory)(genome, playbook)
-    res, admitted = inner.run(
-        library,
-        rounds,
-        seed=cfg["project"]["seed"],
-        tag=f"{cfg['experiment']['name']}/inner",
-        round_offset=0,
-    )
-    library = library.merge(admitted, generation=0)
-    library.save(rt.run_dir / "library.json")
-    playbook.save(rt.run_dir / "playbook.json")
-    stats = summarize_rounds(res.rounds, [r.to_dict() for _, r in admitted])
-    (rt.run_dir / "inner_result.json").write_text(
-        json.dumps({"result": res.to_dict(), "stats": stats}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    inner.diagnoses = {fid: Diagnosis.from_dict(d) for fid, d in state.get("diagnoses", {}).items()}
+
+    def on_round(log: RoundLog, current: FactorLibrary) -> None:
+        nonlocal library
+        library = current
+        completed.append(log.to_dict())
+        write_json_atomic(checkpoint, {
+            "rounds": completed, "rounds_completed": len(completed), "library": library.to_dict(),
+            "playbook": playbook.to_dict(), "diagnoses": {fid: d.to_dict() for fid, d in inner.diagnoses.items()},
+        })
+
+    status, reason = "interrupted", None
+    try:
+        if state.get("status") != "budget_exhausted":
+            inner.run(library, rounds - len(completed), seed=cfg["project"]["seed"], tag=f"{exp_name}/inner",
+                      round_offset=len(completed), prior_rounds=[RoundLog.from_dict(row) for row in completed],
+                      on_round=on_round)
+            status = "round_limit"
+        else:
+            status, reason = state["status"], state["reason"]
+    except BudgetAttributionError:
+        raise
+    except BudgetExceeded as e:
+        status, reason = "budget_exhausted", str(e)
+        rt.tracer.log("budget_stop", rounds_completed=len(completed), reason=reason)
+    finally:
+        saved = json.loads(checkpoint.read_text(encoding="utf-8")) if checkpoint.is_file() else {
+            "rounds": [], "rounds_completed": 0, "library": library.to_dict(), "playbook": {},
+            "diagnoses": {},
+        }
+        saved.update(status=status, reason=reason)
+        write_json_atomic(checkpoint, saved)
+        library = FactorLibrary.from_dict(saved["library"])
+        library.save(rt.run_dir / "library.json")
+        Playbook.from_dict(saved["playbook"]).save(rt.run_dir / "playbook.json")
+        entries = list(library.entries.values())
+        stats = summarize_rounds(saved["rounds"], [entry.report.to_dict() for entry in entries])
+        ledger = rt.ledger
+        spent = (ledger.task_spent if ledger.task_key else ledger.experiment_spent) if ledger else 0.0
+        calls = (ledger.task_calls if ledger.task_key else ledger.experiment_calls) if ledger else 0
+        res = InnerRunResult(genome.version, [entry.card.to_dict() for entry in entries], saved["rounds"], spent, calls)
+        write_json_atomic(rt.run_dir / "inner_result.json",
+                          {"result": res.to_dict(), "stats": stats, "stop": {"status": status, "reason": reason}})
     print(json.dumps(stats, ensure_ascii=False, indent=2))
 
     if args.call_portfolio_manager:
@@ -375,7 +397,7 @@ def main():
         print(f"portfolio order saved -> {order_path}: factors={order.factors}, combiner={order.combiner}, topk={order.topk}")
 
     spent_task = rt.ledger.task_spent if (rt.ledger and rt.ledger.task_key) else (rt.ledger.spent if rt.ledger else 0.0)
-    print(f"admitted {len(admitted)} factors; library size {len(library)}; paid calls {rt.llm.n_calls}; "
+    print(f"completed={len(completed)} status={status} library={len(library)} paid_calls={rt.llm.n_calls}; "
           f"spent {spent_task:.4f} RMB (task) -> {rt.run_dir}")
 
 

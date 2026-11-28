@@ -1,0 +1,5 @@
+inherit: ../base.yaml
+experiment:
+  name: honeypot_audit
+  budget_key: audit
+  description: "E4 - compare boundary wording with 10 independent Meta-Agent proposals per condition"

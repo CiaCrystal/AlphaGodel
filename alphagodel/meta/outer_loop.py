@@ -9,14 +9,14 @@ Owner: P1.
 from __future__ import annotations
 
 import copy
-import json
 import random
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from alphagodel.core.gate import gate_from_config
 from alphagodel.core.integrity import assert_intact
-from alphagodel.core.tracelog import NullTracer, TraceLogger
+from alphagodel.core.llm import LLMError, LLMTransportError
+from alphagodel.core.tracelog import NullTracer, TraceLogger, write_json_atomic
 from alphagodel.library import FactorLibrary
 from alphagodel.meta import metaproductivity
 from alphagodel.meta.archive import Archive
@@ -58,8 +58,8 @@ class OuterLoop:
         self.tracer = tracer or NullTracer()
         self.smoke_run = smoke_run
         self.manifest_path = manifest_path
-        self.library = library or FactorLibrary.load(self.out_dir / "library.json")
-        self.playbook = playbook or Playbook.load(self.out_dir / "playbook.json")
+        self.library = library if library is not None else FactorLibrary.load(self.out_dir / "library.json")
+        self.playbook = playbook if playbook is not None else Playbook.load(self.out_dir / "playbook.json")
         self.pending_meta_reviews: List[str] = []
         self.rng = random.Random(cfg["project"].get("seed", 0))
 
@@ -97,21 +97,34 @@ class OuterLoop:
         # 1) champion run (also provides the statistics the Meta-Agent reasons about)
         res_c, adm_c, pb_c = self._inner(parent, k, f"{exp}/g{k}/champ")
         stats_c = summarize_rounds(res_c.rounds, [r.to_dict() for _, r in adm_c])
+        t.log("inner_summary", side="champ", stats=stats_c)
 
         # 2) choose slot + propose patch
         allow_meta = bool(self.ocfg.get("allow_recursion", True)) and k % int(self.ocfg.get("meta_slot_every", 4)) == 0
         allowed = list(SLOTS) if allow_meta else [s for s in SLOTS if s not in META_SLOTS]
         choose = parent.func("meta/slot_selector.py", "choose_slot")
         try:
+            # Billing is intentionally excluded from selector inputs for cash-free replay parity.
+            history = [{key: value for key, value in row.items() if key != "cost_rmb"}
+                       for row in self.archive.history()]
             slot = choose({"generation": k, "allow_meta": allow_meta, "allowed_slots": allowed,
-                           "stats": stats_c, "past": self.archive.history()})
+                           "stats": stats_c, "past": history})
         except Exception as e:  # a broken (self-edited) selector must not kill the run
             t.log("slot_selector_error", error=str(e))
             slot = None
         if slot not in allowed:
             slot = allowed[k % len(allowed)]
-        patch = self.meta_agent.propose(parent, slot, stats_c, self.archive.history(), f"{exp}/g{k}/meta")
         new_v = self.archive.next_version()
+        try:
+            patch = self.meta_agent.propose(parent, slot, stats_c, self.archive.history(), f"{exp}/g{k}/meta")
+        except LLMTransportError:
+            raise
+        except LLMError as e:
+            rec = GenomeRecord(version=new_v, parent=parent_v, slot_changed=slot, generation=k, accepted=False,
+                               status="invalid", note=str(e)[:500], cost_rmb=res_c.cost_rmb)
+            self.archive.add(rec)
+            self._commit(adm_c, pb_c, k)
+            return rec
         val = apply_and_validate(parent, patch, self.archive.root, new_v, k, allow_meta,
                                  self.manifest_path, self.smoke_run)
         t.log("patch", version=new_v, slot=slot, patch=patch.to_dict(), valid=val.ok, problems=val.problems)
@@ -127,6 +140,7 @@ class OuterLoop:
         # 3) candidate run (paired) + gate
         res_n, adm_n, pb_n = self._inner(val.genome, k, f"{exp}/g{k}/cand")
         stats_n = summarize_rounds(res_n.rounds, [r.to_dict() for _, r in adm_n])
+        t.log("inner_summary", side="cand", stats=stats_n)
         if self.manifest_path is not None:
             assert_intact(self.manifest_path)
         base = self.library.expressions()
@@ -141,27 +155,35 @@ class OuterLoop:
         self.archive.add(rec)
         t.log("gate", record=rec.to_dict(), stats_champ=stats_c, stats_cand=stats_n)
         if g.accepted:
-            self._commit(adm_n, pb_n, k)
             if slot in META_SLOTS:
                 self.pending_meta_reviews.append(new_v)
+            self._commit(adm_n, pb_n, k)
         else:
             self._commit(adm_c, pb_c, k)
-
-        # 4) metaproductivity reviews of earlier recursive edits
-        self._review_meta_edits(k)
         return rec
 
     def _commit(self, admitted, playbook: Playbook, k: int) -> None:
         self.library = self.library.merge(admitted, generation=k)
         self.playbook = playbook
+        self._review_meta_edits(k)
+        self.save_checkpoint(k)
+
+    def save_checkpoint(self, k: int) -> None:
+        """Commit the library, playbook and archive state together before publishing derived files."""
+        write_json_atomic(self.out_dir / "checkpoint.json", {
+            "last_generation": k, "champion": self.archive.champion(),
+            "library": self.library.to_dict(), "playbook": self.playbook.to_dict(),
+            "archive": [self.archive.records[v].to_dict() for v in self.archive.order],
+            "pending_meta_reviews": self.pending_meta_reviews, "rng_state": self.rng.getstate(),
+        })
         self.library.save(self.out_dir / "library.json")
         self.playbook.save(self.out_dir / "playbook.json")
-        (self.out_dir / "checkpoint.json").write_text(json.dumps({"last_generation": k, "champion": self.archive.champion()}))
 
     def _review_meta_edits(self, k: int) -> None:
         window = int(self.ocfg.get("metaproductivity_window", 3))
         for v in list(self.pending_meta_reviews):
-            r = metaproductivity.review(self.archive.history(), v, window)
+            history = [r for r in self.archive.history() if r["status"] != "rolled_back"]
+            r = metaproductivity.review(history, v, window)
             if r is None:
                 continue
             self.pending_meta_reviews.remove(v)

@@ -17,8 +17,11 @@ class PortfolioManager(BaseAgent):
     role = "portfolio_manager"
     required_keys = ("factors", "combiner", "topk", "n_drop")
 
-    def decide(self, library_stats: List[Dict[str, Any]], call_tag: str) -> PortfolioOrder:
+    def decide(self, library_stats: List[Dict[str, Any]], call_tag: str,
+               *, require_executable: bool = False) -> PortfolioOrder:
         prompt = render(fixed_prompt("portfolio_manager"), library=library_stats or [])
+        if require_executable:
+            prompt += "\nUse distinct factor IDs and ensure max_weight is at least 1 / topk."
         try:
             obj = self.ask(prompt, call_tag)
         except Exception as e:

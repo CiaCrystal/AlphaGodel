@@ -1,13 +1,34 @@
-"""Append-only JSONL trace log for every agent interaction (source for case studies, 80-90 tier)."""
+"""P3: append-only agent traces and atomic writes for run checkpoints."""
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 _LOCK = threading.Lock()
+
+
+def write_text_atomic(path: Path, content: str) -> None:
+    """Replace a run artifact after its complete contents have been written."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+            f.close()
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def write_json_atomic(path: Path, value: Any) -> None:
+    write_text_atomic(path, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
 
 
 class TraceLogger:

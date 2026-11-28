@@ -47,6 +47,10 @@ class UnbilledLLMError(LLMError):
     """Raised ONLY when a failure provably occurred before any remote token generation/billing."""
 
 
+class LLMTransportError(LLMError):
+    """Backend delivery failed after its budget-aware retry policy."""
+
+
 @dataclass
 class LLMResponse:
     content: str
@@ -142,8 +146,8 @@ class DeepSeekBackend:
         except Exception as e:
             status = getattr(e, "status_code", None)
             if status in (400, 401, 403, 404, 422, 429):
-                raise UnbilledLLMError(f"DeepSeek unbilled status {status}: {e}") from e
-            raise LLMError(f"DeepSeek call failed (billing uncertain): {e}") from e
+                raise UnbilledLLMError(f"DeepSeek unbilled HTTP status {status}") from None
+            raise LLMError(f"DeepSeek call failed (billing uncertain): {type(e).__name__}, HTTP status {status}") from None
 
 
 class LLMClient:
@@ -366,7 +370,7 @@ class LLMClient:
                     self.ledger.release(res_id)
                     res_id = None
                 if attempt >= self.max_retries:
-                    raise LLMError(f"LLM call failed (unbilled) after {attempt + 1} attempt(s): {e}") from e
+                    raise LLMTransportError(f"LLM call failed (unbilled) after {attempt + 1} attempt(s): {e}") from e
                 if delay > 0:
                     time.sleep(delay)
                     delay *= 2.0
@@ -381,9 +385,7 @@ class LLMClient:
                     )
                     res_id = None
                 if attempt >= self.max_retries:
-                    if isinstance(e, LLMError):
-                        raise
-                    raise LLMError(f"LLM call failed (uncertain billing retained): {e}") from e
+                    raise LLMTransportError(f"LLM call failed (uncertain billing retained): {e}") from e
                 if delay > 0:
                     time.sleep(delay)
                     delay *= 2.0

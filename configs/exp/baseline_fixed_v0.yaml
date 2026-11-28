@@ -4,4 +4,4 @@ experiment:
   budget_key: baseline_fixed_v0
   description: "E2/B2 - frozen genome v0, equal LLM budget to main_rsi spent entirely on inner rounds. First 60 rounds = B3 (equal rounds)."
   mode: inner_only
-  total_rounds: 124           # ~= main_rsi call count / calls per round; recompute after price calibration
+  total_rounds: 100000        # safety ceiling; the preregistered B2 stop is the atomic research budget cap

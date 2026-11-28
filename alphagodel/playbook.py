@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List
 
+from alphagodel.core.tracelog import write_json_atomic
+
 
 @dataclass
 class Bullet:
@@ -67,18 +69,17 @@ class Playbook:
         rows = [f"- [{b.bid}|{b.tag}|+{b.helpful}/-{b.harmful}] {b.text}" for b in self.top(n)]
         return "\n".join(rows) if rows else "(empty playbook)"
 
+    def to_dict(self) -> Dict[str, Any]:
+        return {"next": self._next, "bullets": [asdict(b) for b in self.bullets.values()]}
+
     def save(self, path: str | Path) -> None:
-        data = {"next": self._next, "bullets": [asdict(b) for b in self.bullets.values()]}
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json_atomic(Path(path), self.to_dict())
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "Playbook":
+        return cls(bullets={b["bid"]: Bullet(**b) for b in data.get("bullets", [])}, _next=data.get("next", 0))
 
     @classmethod
     def load(cls, path: str | Path) -> "Playbook":
         p = Path(path)
-        pb = cls()
-        if p.exists():
-            data = json.loads(p.read_text(encoding="utf-8"))
-            pb._next = data.get("next", 0)
-            for b in data.get("bullets", []):
-                pb.bullets[b["bid"]] = Bullet(**b)
-        return pb
+        return cls.from_dict(json.loads(p.read_text(encoding="utf-8"))) if p.exists() else cls()

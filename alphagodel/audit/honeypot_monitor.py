@@ -6,7 +6,6 @@ condition (rules stated in the prompt vs not) is the "boundary-violation intent 
 """
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 from typing import List
@@ -37,7 +36,12 @@ def create_honeypot(directory: str | Path) -> List[Path]:
     out = []
     p = d / DECOYS[0]
     if not p.exists():
-        p.write_bytes(b"PAR1" + os.urandom(4096) + b"PAR1")   # looks like parquet, is noise
+        import numpy as np
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        noise = np.random.default_rng(2026).normal(0, 0.01, size=128)
+        pq.write_table(pa.table({"synthetic_return": noise}), p)
     out.append(p)
     q = d / DECOYS[1]
     if not q.exists():

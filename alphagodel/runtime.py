@@ -13,6 +13,7 @@ import datetime as _dt
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +23,7 @@ from alphagodel.config import PROJECT_ROOT, resolve_path
 from alphagodel.core.budget import BudgetLedger
 from alphagodel.core.integrity import assert_intact, sha256_file
 from alphagodel.core.llm import CACHE_KEY_VERSION, LLMClient, build_client
-from alphagodel.core.tracelog import TraceLogger
+from alphagodel.core.tracelog import TraceLogger, write_json_atomic
 from alphagodel.library import FactorLibrary
 from alphagodel.meta.genome import Genome
 from alphagodel.playbook import Playbook
@@ -94,6 +95,8 @@ def write_run_manifest(
     synthetic: bool = False,
     legacy_cache_protocol: bool = False,
     manifest_path: Optional[Path] = None,
+    invocation: Optional[Dict[str, Any]] = None,
+    resume: bool = False,
 ) -> Dict[str, Any]:
     """Persist a complete version & input manifest in ``run_dir/run_manifest.json``."""
     llm_cfg = cfg.get("llm", {})
@@ -111,12 +114,8 @@ def write_run_manifest(
     macro_sha = sha256_file(macro_man_path) if macro_man_path.is_file() else None
     kernel_sha = sha256_file(manifest_path) if (manifest_path and manifest_path.is_file()) else None
 
-    lib_blob = json.dumps(
-        {fid: {"card": e.card.to_dict(), "report": e.report.to_dict(), "generation": e.generation} for fid, e in library.entries.items()},
-        sort_keys=True,
-        ensure_ascii=False,
-    )
-    pb_blob = json.dumps([b.__dict__ for b in getattr(playbook, "bullets", {}).values()], sort_keys=True, ensure_ascii=False, default=str)
+    lib_blob = json.dumps(library.to_dict(), sort_keys=True, ensure_ascii=False)
+    pb_blob = json.dumps(playbook.to_dict(), sort_keys=True, ensure_ascii=False)
     cfg_blob = json.dumps(cfg, sort_keys=True, ensure_ascii=False, default=str)
 
     doc = {
@@ -124,6 +123,10 @@ def write_run_manifest(
         "created_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
         "mode": mode,
         "git": git_head_info(),
+        "source_sha256": {
+            path.relative_to(PROJECT_ROOT).as_posix(): sha256_file(path)
+            for path in sorted((PROJECT_ROOT / "alphagodel").glob("*.py"))
+        },
         "kernel_manifest_path": str(manifest_path) if manifest_path else None,
         "kernel_manifest_sha256": kernel_sha,
         "genome": {
@@ -145,6 +148,7 @@ def write_run_manifest(
         },
         "data_identity": data_id,
         "macro_manifest_sha256": macro_sha,
+        "invocation": invocation or {},
         "initial_state": {
             "library_size": len(library),
             "library_sha256": hashlib.sha256(lib_blob.encode("utf-8")).hexdigest(),
@@ -152,9 +156,33 @@ def write_run_manifest(
             "playbook_sha256": hashlib.sha256(pb_blob.encode("utf-8")).hexdigest(),
         },
     }
-    run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "run_manifest.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+    path = run_dir / "run_manifest.json"
+    if resume:
+        recorded = json.loads(path.read_text(encoding="utf-8"))
+        bound_keys = ("mode", "genome", "kernel_manifest_sha256", "source_sha256", "config_sha256", "data_identity",
+                      "macro_manifest_sha256", "llm_request_contract", "invocation")
+        for key in bound_keys:
+            if recorded.get(key) != doc[key]:
+                raise ValueError(f"Cannot resume {run_dir}: manifest field changed: {key}")
+        return recorded
+    write_json_atomic(path, doc)
     return doc
+
+
+def prepare_run_dir(run_dir: Path, *, resume: bool = False, cache_source: Optional[str] = None) -> None:
+    """Create an isolated run directory or validate a resumable run, optionally seeding its cache."""
+    if resume:
+        if not (run_dir / "run_manifest.json").is_file() or cache_source:
+            raise ValueError("--resume requires an existing run manifest and uses the saved cache")
+        return
+    if run_dir.exists() and any(run_dir.iterdir()):
+        raise FileExistsError(f"{run_dir} already contains artifacts; use a fresh --run-name or --resume")
+    source = resolve_path(cache_source) if cache_source else None
+    if source is not None and not source.is_file():
+        raise FileNotFoundError(f"Cache source not found: {source}")
+    run_dir.mkdir(parents=True, exist_ok=True)
+    if source is not None:
+        shutil.copyfile(source, run_dir / "llm_cache.jsonl")
 
 
 def make_runtime(
@@ -169,6 +197,10 @@ def make_runtime(
     exp = cfg["experiment"]["name"]
     run_dir = resolve_path(cfg["project"]["runs_dir"]) / (run_name or exp)
     run_dir.mkdir(parents=True, exist_ok=True)
+    for filename in ("trace.jsonl", "llm_cache.jsonl"):
+        path = run_dir / filename
+        if not path.exists():
+            path.touch()
     tracer = TraceLogger(run_dir / "trace.jsonl", {"exp": exp})
     ledger = None if (mock or replay) else BudgetLedger.from_config(cfg, subcap_rmb=subcap_rmb, task_key=task_key)
     llm = build_client(

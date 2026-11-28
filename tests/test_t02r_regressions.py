@@ -221,11 +221,14 @@ def test_r02_03_historical_93_ledger_preserved_and_unattributable_fails_closed(t
     real_ledger = resolve_path("runs/LEDGER.jsonl")
     assert real_ledger.is_file()
     sha_before = sha256_file(real_ledger)
-    assert sha_before == "5172a317b333994e7d75e6c19e54c184ac01cbe4bc5e9aba443a17d5a430ea1c"
+    # The historical records remain immutable even as preregistered runs append to the live ledger.
+    prefix_ledger = tmp_path / "LEDGER.jsonl"
+    prefix_ledger.write_bytes(b"".join(real_ledger.read_bytes().splitlines(keepends=True)[:93]))
+    assert sha256_file(prefix_ledger) == "5172a317b333994e7d75e6c19e54c184ac01cbe4bc5e9aba443a17d5a430ea1c"
 
     cfg = load_config("configs/base.yaml")
     cfg["experiment"] = {"name": "audit_dev_check", "budget_key": "dev", "task_key": "t02"}
-    led = BudgetLedger.from_config(cfg)
+    led = BudgetLedger.from_config(cfg, runs_dir=tmp_path)
     s = led.summary_by_keys()
     assert s["total_calls"] == 93
     assert abs(s["total_rmb"] - 0.3657444) < 1e-12

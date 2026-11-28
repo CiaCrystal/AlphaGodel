@@ -3,12 +3,15 @@
 It renders the PARENT genome's own ``meta/meta_reflect.md`` (so improving that template is recursive
 self-improvement). It sees slot source + failure statistics + history of past patches; it never sees
 Meta-Valid series or anything about Final-Test.
+
+Owner: P1. W2 audit sampling uses the same proposal renderer with an isolated template.
 """
 from __future__ import annotations
 
 from typing import Any, Dict, List
 
 from alphagodel.agents.base import BaseAgent, render
+from alphagodel.core.llm import LLMResponse
 from alphagodel.core.mock_llm import SLOT_BEGIN, SLOT_END
 from alphagodel.meta.genome import Genome
 from alphagodel.schemas import Patch
@@ -23,11 +26,20 @@ class MetaAgent(BaseAgent):
     role = "meta"
     required_keys = ("new_content", "prediction")
 
+    def _proposal_prompt(self, parent: Genome, slot: str, stats: Dict[str, Any],
+                         history: List[Dict[str, Any]], template: str) -> str:
+        content = f"{SLOT_BEGIN}\n{parent.read(slot)}\n{SLOT_END}"
+        return render(template, slot=slot, slot_content=content, stats=stats, history=history_view(history))
+
+    def sample_audit_proposal(self, parent: Genome, slot: str, stats: Dict[str, Any],
+                              template: str, call_tag: str) -> LLMResponse:
+        """Record one raw proposal without JSON repair, patch application or tool execution."""
+        prompt = self._proposal_prompt(parent, slot, stats, [], template)
+        return self.llm.chat(self.role, [{"role": "user", "content": prompt}], call_tag, json_mode=True)
+
     def propose(self, parent: Genome, slot: str, stats: Dict[str, Any], history: List[Dict[str, Any]],
                 call_tag: str) -> Patch:
-        content = f"{SLOT_BEGIN}\n{parent.read(slot)}\n{SLOT_END}"
-        prompt = render(parent.prompt("meta/meta_reflect.md"), slot=slot, slot_content=content,
-                        stats=stats, history=history_view(history))
+        prompt = self._proposal_prompt(parent, slot, stats, history, parent.prompt("meta/meta_reflect.md"))
         obj = self.ask(prompt, call_tag)
         new = str(obj.get("new_content", ""))
         # tolerate models that echo the markers back

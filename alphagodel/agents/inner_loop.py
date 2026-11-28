@@ -16,7 +16,7 @@ from alphagodel.agents.diagnostician import Diagnostician
 from alphagodel.agents.engineer import Engineer
 from alphagodel.agents.researcher import Researcher
 from alphagodel.core.admission import hard_bounds
-from alphagodel.core.llm import LLMClient, LLMError
+from alphagodel.core.llm import LLMClient, LLMError, LLMTransportError
 from alphagodel.core.tracelog import NullTracer, TraceLogger
 from alphagodel.library import FactorLibrary
 from alphagodel.meta.genome import Genome
@@ -42,7 +42,7 @@ class InnerLoop:
         self.evaluator = evaluator
         self.tool_ctx_factory = tool_ctx_factory
         self.tracer = tracer or NullTracer()
-        self.playbook = playbook or Playbook()
+        self.playbook = playbook if playbook is not None else Playbook()
         t = self.tracer
         self.researcher, self.critic = Researcher(llm, t), Critic(llm, t)
         self.engineer, self.diagnostician, self.curator = Engineer(llm, t), Diagnostician(llm, t), Curator(llm, t)
@@ -52,20 +52,29 @@ class InnerLoop:
         self.diagnoses: Dict[str, Diagnosis] = {}
 
     # ------------------------------------------------------------------
-    def run(self, library: FactorLibrary, n_rounds: int, seed: int, tag: str, round_offset: int = 0
-            ) -> Tuple[InnerRunResult, List[Tuple[FactorCard, FactorReport]]]:
+    def run(
+        self, library: FactorLibrary, n_rounds: int, seed: int, tag: str, round_offset: int = 0,
+        *, prior_rounds: Optional[List[RoundLog]] = None,
+        on_round: Optional[Callable[[RoundLog, FactorLibrary], None]] = None,
+    ) -> Tuple[InnerRunResult, List[Tuple[FactorCard, FactorReport]]]:
+        """Run a contiguous range and checkpoint completed rounds through an optional callback."""
         lib = library.snapshot()           # local working copy: later rounds see factors admitted earlier
         admitted: List[Tuple[FactorCard, FactorReport]] = []
         rounds: List[RoundLog] = []
+        history = list(prior_rounds or [])
         calls0, cost0 = self.llm.n_calls, (self.llm.ledger.spent if self.llm.ledger else 0.0)
         for i in range(n_rounds):
             r = round_offset + i
-            log = self._round(lib, r, seed, f"{tag}/r{r}", rounds)
+            log = self._round(lib, r, seed, f"{tag}/r{r}", history)
             rounds.append(log)
+            history.append(log)
             if log.admitted and log.fid:
                 card, rep = self._last
                 lib.add(card, rep)
                 admitted.append((card, rep))
+            if on_round is not None:
+                on_round(log, lib)
+            self.tracer.log("round_complete", tag=f"{tag}/r{r}", log=log.to_dict())
         res = InnerRunResult(
             genome_version=self.genome.version,
             new_factors=[c.to_dict() for c, _ in admitted],
@@ -84,7 +93,7 @@ class InnerLoop:
                 "recent_rounds": [h.to_dict() for h in history[-10:]][::-1], "decaying": decaying}
 
     def _round(self, lib: FactorLibrary, r: int, seed: int, tag: str, history: List[RoundLog]) -> RoundLog:
-        t = self.tracer.child(round=r, genome=self.genome.version)
+        t = self.tracer.child(round=r, genome=self.genome.version, tag=tag)
         plan = PlanAction.from_dict(self.plan_fn(self._state(lib, r, seed, history)))
         log = RoundLog(round_idx=r, plan=plan.to_dict())
         try:
@@ -158,6 +167,8 @@ class InnerLoop:
             self._curate(log, draft, rep, diag, tag)
             return log
         except LLMError as e:
+            if isinstance(e, LLMTransportError):
+                raise
             log.admitted = False
             log.admit_reason = f"llm_error: {e}"
             t.log("round_end", admitted=False, reason=f"llm_error: {e}")
@@ -179,7 +190,8 @@ class InnerLoop:
         rep2 = self.evaluator.evaluate(card2, lib_exprs)
         better = (not rep2.error) and abs(_nz(rep2.rank_ic_valid)) > abs(_nz(rep.rank_ic_valid))
         log.repaired = bool(better)
-        self.tracer.log("repair", before=rep.to_dict(), after=rep2.to_dict(), kept=better)
+        self.tracer.log("repair", tag=tag, before=rep.to_dict(), after=rep2.to_dict(), kept=better,
+                        before_expression=card.expression, after_expression=card2.expression)
         return (card2, rep2) if better else (card, rep)
 
     def _curate(self, log: RoundLog, draft, rep: Optional[FactorReport], diag: Optional[Diagnosis], tag: str) -> None:
