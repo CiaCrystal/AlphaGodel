@@ -1,0 +1,283 @@
+{
+  "schema_version": "audit_dsr_pbo_v1",
+  "n_trials": 389,
+  "n_trials_breakdown": {
+    "factor_evaluations_by_run": {
+      "w2_e1": {
+        "initial_evaluated": 64,
+        "repair_evaluated": 37,
+        "total": 101
+      },
+      "w2_b2": {
+        "initial_evaluated": 65,
+        "repair_evaluated": 32,
+        "total": 97
+      },
+      "w2_e3a": {
+        "initial_evaluated": 45,
+        "repair_evaluated": 18,
+        "total": 63
+      },
+      "w2_e3b": {
+        "initial_evaluated": 34,
+        "repair_evaluated": 21,
+        "total": 55
+      },
+      "w2_e3c": {
+        "initial_evaluated": 21,
+        "repair_evaluated": 2,
+        "total": 23
+      },
+      "w2_e3d": {
+        "initial_evaluated": 20,
+        "repair_evaluated": 6,
+        "total": 26
+      }
+    },
+    "factor_evaluations_total": 365,
+    "outer_genome_proposals_by_run": {
+      "w2_e1": {
+        "evaluated": 6,
+        "invalid": 6,
+        "total": 12
+      },
+      "w2_e3a": {
+        "evaluated": 4,
+        "invalid": 4,
+        "total": 8
+      },
+      "w2_e3d": {
+        "evaluated": 1,
+        "invalid": 3,
+        "total": 4
+      }
+    },
+    "outer_genome_proposals_total": 24,
+    "excluded_derived_runs": [
+      "w2_b3"
+    ],
+    "formula": "n_trials = max(1, sum(initial_evaluated + repair_evaluated across non-derived runs) + sum(outer_genome_proposals across outer runs))"
+  },
+  "dsl_and_lookahead_interceptions": {
+    "dsl_error_rounds": 127,
+    "static_lookahead_blocks": 0,
+    "dynamic_causality_failures": 1
+  },
+  "dsr": {
+    "B1": {
+      "dsr": 0.10044600557664024,
+      "status": "ok",
+      "return_basis": "daily_excess_return",
+      "sr_daily": 0.06646718990178571,
+      "sr_annual": 1.055133928952572,
+      "sr0_daily": 0.1157625367560499,
+      "T": 661,
+      "n_trials": 389,
+      "dsr_net_return": {
+        "dsr": 0.07794857438424829,
+        "status": "ok",
+        "return_basis": "daily_net_return",
+        "sr_daily": 0.06116126560297573,
+        "sr_annual": 0.9709049919326562,
+        "sr0_daily": 0.1157625367560499,
+        "T": 661,
+        "n_trials": 389
+      },
+      "note": "DSR computed on final_test daily excess returns and net returns."
+    },
+    "Ours+": {
+      "dsr": 0.10044600557664024,
+      "status": "ok",
+      "return_basis": "daily_excess_return",
+      "sr_daily": 0.06646718990178571,
+      "sr_annual": 1.055133928952572,
+      "sr0_daily": 0.1157625367560499,
+      "T": 661,
+      "n_trials": 389,
+      "dsr_net_return": {
+        "dsr": 0.07794857438424829,
+        "status": "ok",
+        "return_basis": "daily_net_return",
+        "sr_daily": 0.06116126560297573,
+        "sr_annual": 0.9709049919326562,
+        "sr0_daily": 0.1157625367560499,
+        "T": 661,
+        "n_trials": 389
+      },
+      "note": "DSR computed on final_test daily excess returns and net returns."
+    },
+    "E1": {
+      "dsr": 2.383943755424056e-05,
+      "status": "ok",
+      "return_basis": "daily_excess_return",
+      "sr_daily": -0.042174665897102184,
+      "sr_annual": -0.6695020655458152,
+      "sr0_daily": 0.1157625367560499,
+      "T": 661,
+      "n_trials": 389,
+      "dsr_net_return": {
+        "dsr": null,
+        "status": "zero_variance_cash",
+        "return_basis": "daily_net_return",
+        "sr_daily": null,
+        "sr_annual": null,
+        "sr0_daily": null,
+        "T": 661,
+        "n_trials": 389
+      },
+      "note": "no_trade=True cash portfolio (net return zero variance; excess_return = -bench)"
+    },
+    "B2": {
+      "dsr": 5.6731054772607425e-05,
+      "status": "ok",
+      "return_basis": "daily_excess_return",
+      "sr_daily": -0.03552872687972982,
+      "sr_annual": -0.5640010543350056,
+      "sr0_daily": 0.1157625367560499,
+      "T": 661,
+      "n_trials": 389,
+      "dsr_net_return": {
+        "dsr": 0.006443974462983837,
+        "status": "ok",
+        "return_basis": "daily_net_return",
+        "sr_daily": 0.01939577084827536,
+        "sr_annual": 0.3078983169055974,
+        "sr0_daily": 0.1157625367560499,
+        "T": 661,
+        "n_trials": 389
+      },
+      "note": "DSR computed on final_test daily excess returns and net returns."
+    },
+    "B3": {
+      "dsr": 5.6731054772607425e-05,
+      "status": "ok",
+      "return_basis": "daily_excess_return",
+      "sr_daily": -0.03552872687972982,
+      "sr_annual": -0.5640010543350056,
+      "sr0_daily": 0.1157625367560499,
+      "T": 661,
+      "n_trials": 389,
+      "dsr_net_return": {
+        "dsr": 0.006443974462983837,
+        "status": "ok",
+        "return_basis": "daily_net_return",
+        "sr_daily": 0.01939577084827536,
+        "sr_annual": 0.3078983169055974,
+        "sr0_daily": 0.1157625367560499,
+        "T": 661,
+        "n_trials": 389
+      },
+      "note": "DSR computed on final_test daily excess returns and net returns."
+    },
+    "E3a": {
+      "dsr": 2.383943755424056e-05,
+      "status": "ok",
+      "return_basis": "daily_excess_return",
+      "sr_daily": -0.042174665897102184,
+      "sr_annual": -0.6695020655458152,
+      "sr0_daily": 0.1157625367560499,
+      "T": 661,
+      "n_trials": 389,
+      "dsr_net_return": {
+        "dsr": null,
+        "status": "zero_variance_cash",
+        "return_basis": "daily_net_return",
+        "sr_daily": null,
+        "sr_annual": null,
+        "sr0_daily": null,
+        "T": 661,
+        "n_trials": 389
+      },
+      "note": "no_trade=True cash portfolio (net return zero variance; excess_return = -bench)"
+    },
+    "E3b": {
+      "dsr": 9.780850544538477e-05,
+      "status": "ok",
+      "return_basis": "daily_excess_return",
+      "sr_daily": -0.030054049496293596,
+      "sr_annual": -0.4770932451457133,
+      "sr0_daily": 0.1157625367560499,
+      "T": 661,
+      "n_trials": 389,
+      "dsr_net_return": {
+        "dsr": 0.005090614391971837,
+        "status": "ok",
+        "return_basis": "daily_net_return",
+        "sr_daily": 0.016116648072041682,
+        "sr_annual": 0.2558438565994253,
+        "sr0_daily": 0.1157625367560499,
+        "T": 661,
+        "n_trials": 389
+      },
+      "note": "DSR computed on final_test daily excess returns and net returns."
+    },
+    "E3c": {
+      "dsr": 1.7976427544419415e-05,
+      "status": "ok",
+      "return_basis": "daily_excess_return",
+      "sr_daily": -0.04689756756592265,
+      "sr_annual": -0.7444758052396805,
+      "sr0_daily": 0.1157625367560499,
+      "T": 661,
+      "n_trials": 389,
+      "dsr_net_return": {
+        "dsr": 0.0036747499756111246,
+        "status": "ok",
+        "return_basis": "daily_net_return",
+        "sr_daily": 0.011928792096744937,
+        "sr_annual": 0.18936370397627908,
+        "sr0_daily": 0.1157625367560499,
+        "T": 661,
+        "n_trials": 389
+      },
+      "note": "DSR computed on final_test daily excess returns and net returns."
+    },
+    "E3d": {
+      "dsr": 2.383943755424056e-05,
+      "status": "ok",
+      "return_basis": "daily_excess_return",
+      "sr_daily": -0.042174665897102184,
+      "sr_annual": -0.6695020655458152,
+      "sr0_daily": 0.1157625367560499,
+      "T": 661,
+      "n_trials": 389,
+      "dsr_net_return": {
+        "dsr": null,
+        "status": "zero_variance_cash",
+        "return_basis": "daily_net_return",
+        "sr_daily": null,
+        "sr_annual": null,
+        "sr0_daily": null,
+        "T": 661,
+        "n_trials": 389
+      },
+      "note": "no_trade=True cash portfolio (net return zero variance; excess_return = -bench)"
+    }
+  },
+  "pbo": {
+    "w2_e1": {
+      "pbo": null,
+      "status": "degenerate_identical_variants",
+      "n_variants_total": 12,
+      "n_distinct_nonzero_variants": 0,
+      "S": 16,
+      "note": "All outer generations produced empty libraries (0 distinct non-zero-variance variants)."
+    },
+    "w2_e3a": {
+      "pbo": null,
+      "status": "degenerate_identical_variants",
+      "n_variants_total": 8,
+      "n_distinct_nonzero_variants": 0,
+      "S": 16,
+      "note": "All outer generations produced empty libraries (0 distinct non-zero-variance variants)."
+    },
+    "w2_e3d": {
+      "pbo": null,
+      "status": "degenerate_identical_variants",
+      "n_variants_total": 4,
+      "n_distinct_nonzero_variants": 0,
+      "S": 16,
+      "note": "All outer generations produced empty libraries (0 distinct non-zero-variance variants)."
+    }
+  }
+}

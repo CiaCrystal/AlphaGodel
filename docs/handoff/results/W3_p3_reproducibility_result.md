@@ -52,10 +52,13 @@
 
 ---
 
-## 3. Wave 3（冻结开箱后）P3 补跑命令备忘
+## 3. Wave 3（冻结开箱后）P3 终检实测结果（2026-12-06）
 
-在 P1 打完 `freeze` 标签、P2 执行唯一一次 `05_final_test.py --out-dir runs/final` 及 P5 完成 `06_make_figures.py --final-dir runs/final` 后，执行终检：
+在 `git tag freeze`（commit `ea574a25df3a89f372fbf59c6bd0c7c8406200e1`）打标、P2 完成唯一一次真实锁箱评估 `runs/final/` 及 P5 完成 `runs/final/figures/`、`FINAL_REPORT.md` 与 `SLIDES_OUTLINE.md` 后，执行了 Wave 3 Step 3 终检（**0 次新增 LLM 调用、0.00 RMB 新增费用**）：
 
-```bash
-.venv/bin/python scripts/verify_reproducibility_pack.py --mode quick --check-final runs/final
-```
+| 验证命令 | 结果 | 关键输出 / 说明 |
+|---|---|---|
+| `.venv/bin/python scripts/verify_reproducibility_pack.py --mode quick --check-final runs/final` | **exit 0 (`overall_ok=True`)** | `kernel=verified data=verified macro=verified ledger_rows=2930 total_rmb=11.52704708 replays=3 final_check=True report=/tmp/alphagodel_repro_report.json` |
+| `.venv/bin/python -m pytest -q` | **177 passed, 2 failed** (108.55s) | `tests/test_repro_pack.py`（5/5）、`tests/test_figures_postfreeze.py`、27 个 Qlib 测试等 **177 项全部通过**；仅 `tests/test_final_test_offline.py` 中 `test_synthetic_end_to_end_empty_single_and_ours_plus_degeneration` 与 `test_safety_guards_block_before_writing_lock` 2 条**冻结前预设断言** `assert not resolve_path("runs/FINAL_TEST.lock").exists()` 因真实锁箱已合法落盘 `runs/FINAL_TEST.lock`（1 行）而触发预期失败，按 `freeze` 冻结纪律保留冻结代码不改动并在 `HANDOFF.md` 说明 |
+| 冻结与账本不变量核对 | **INVARIANTS OK** | `verify(MANIFEST) == []`；`MANIFEST` SHA-256 = `77fdf00410e701c72d9b17b5a718b837825c2d25941c3992b6ac70f6bb586773`；`LEDGER.jsonl` SHA-256 = `e098c0accd857e2721a8a0612abcde3d3628272f9c9f3e60b7d1a4578f0ea62c`（`11.52704708` RMB）；`runs/FINAL_TEST.lock` 与 `runs/final/FINAL_TEST.lock` 均严格为 `1` 行（`reason=first run`） |
+

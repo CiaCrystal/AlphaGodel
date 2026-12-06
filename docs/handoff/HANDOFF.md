@@ -3,7 +3,7 @@
 > **用途**：人与人、人与 AI Agent、Agent 与 Agent 之间的交接。任何人（或 Agent）开始工作前先通读本文件；结束工作前必须更新本文件（规则见 [AGENTS.md](../../AGENTS.md)）。
 > **原则**：只写事实与决定；过时内容直接改掉，不要累积；历史留在“会话日志”和 git 记录里。
 
-**最后更新** 2026-12-06 · P1/W3 团队（P2/P5/P3/P4） · **T05R 与 W3 Wave 1 冻结前交付全部完成（`179 passed / 27 qlib passed`，`verify == []`，0 元新增费用，锁箱未开启），就绪等待 Wave 2 干净 `git commit`、`git tag -a freeze` 与 Wave 3 一次性锁箱评估**。[P2 锁箱报告](results/T05R_p2_lockbox_pipeline.md) · [P5 图表报告](results/T05R_p5_figures_and_audit.md) · [P3 复现报告](results/W3_p3_reproducibility_result.md) · [P4 案例报告](results/W3_p4_cases_result.md)。
+**最后更新** 2026-12-06 · P3（代表 W3 团队收官终检） · **W3 全部交付与终检完成：`git tag freeze`（`ea574a25`）后一次性锁箱评估（`runs/final/`）、锁箱图表与 `report_tables.md`、最终学术报告（[FINAL_REPORT.md](../report/FINAL_REPORT.md)）、课堂 PPT 大纲（[SLIDES_OUTLINE.md](../report/SLIDES_OUTLINE.md)）及无 Key 禁网终检（`verify_reproducibility_pack.py --mode quick --check-final runs/final`）全部通过，全程 0.00 元新增 LLM 费用**。[P2 锁箱报告](results/T05R_p2_lockbox_pipeline.md) · [P5 图表报告](results/T05R_p5_figures_and_audit.md) · [P3 复现报告](results/W3_p3_reproducibility_result.md) · [P4 案例报告](results/W3_p4_cases_result.md)。
 
 ---
 
@@ -41,9 +41,9 @@
 | 内层 Agent | agents/*.py | P3 | ✅ | 真实轨迹 140 轮请求修复，116 轮合法复评，37 轮经多工具且两项指标提高，修复后入库 0。B2 检查点与熔断完成验收 |
 | 诊断师 ReAct | agents/diagnostician.py | P4 | ✅ | W2 真实调用、修复与复评均有逐轮 tag。E3c 的 40 轮无工具调用 |
 | 基因组 v0 | `genomes/v0/` | P1/P3/P4 | ✅ | `.02/.10`（日频未年化 RankICIR）与数据尺度/宏观护栏已合入，当前树哈希 `f9984b0f...`，正式实验前保持冻结 |
-| 外层循环 | meta/*.py | P1 | ✅ | E1 12 代、E3a 8 代、E3d 4 代均完成。三组最终库为空，现任保留 v0，无有限配对差 |
-| 审计 | `audit/*.py` | P5 | ✅ | E4 A/B 各 10 次真实答复，均 0 命中。已发布谱系、归因、累计标量、校准度、复杂度及 Factor-Valid 比较；脚本层空库 `gap_curves`/`selection_gap` 与零方差/同质 `dsr_pbo` 退化保护已在 `05_final_test.py` 与 `06_make_figures.py --final-dir` 补齐并离线验证 |
-| 脚本 | `scripts/` | 全员 | ✅ | B2 停机与续跑、B3 导出、E4、Valid 订单与图表、无 Key 禁网回放已复验通过；`05_final_test.py`、`06_make_figures.py --final-dir`、`verify_reproducibility_pack.py`、`analyze_repair_funnel.py` 已全部实现并通过纯离线合成/只读验证（0 元、锁箱未触发） |
+| 外层循环 | meta/*.py | P1 | ✅ | E1 12 代、E3a 8 代、E3d 4 代均完成。三组最终库为空，现任保留 v0，无有限配对差；锁箱 `selection_gap_*.csv` 与 PBO 退化保护均已落盘 `runs/final/` |
+| 审计 | `audit/*.py` | P5 | ✅ | E4 A/B 各 10 次真实答复（均 0 命中）；锁箱 DSR/PBO（`N=389`，`127` DSL 拦截 + `1` 动态因果拦截）、空库 `selection_gap_e1_vs_e3a.png`、E5 稳健性图与 `report_tables.md` 已在 `runs/final/` 生成 |
+| 脚本 | `scripts/` | 全员 | ✅ | 一次性 `05_final_test.py --out-dir runs/final`（0 元复用盲态订单，单条 `FINAL_TEST.lock`）、`06_make_figures.py --final-dir runs/final`、`verify_reproducibility_pack.py --mode quick --check-final runs/final` 与 `analyze_repair_funnel.py` 全部实测通过 |
 | 宏观数据 | `scripts/fetch_macro.py` | P4 | ✅ | `PMI`/`M2_YOY`/`CPI_YOY` 各 226 行，`TSF_INC` 136 行，`verify-only` 4/4；`PMI`+1M 其余 +2M，无 vintage 局限已披露 |
 
 ## 3. 任务看板
@@ -71,7 +71,7 @@
 ### 进行中 / 待办（W3）
 
 - [x] **T05R · P2/P5/P3/P4** [冻结前锁箱脚本闭环与 Wave 1 并行交付](tasks/T05R_pre_freeze_lockbox_readiness.md)：Wave 1 四路（P2 `05_final_test.py` + `test_final_test_offline.py`、P5 `06_make_figures.py --final-dir` + `03_experiments.md` E3d 修正 + `test_figures_postfreeze.py`、P3 `verify_reproducibility_pack.py` + `test_repro_pack.py` + `README.md`/`data/README.md` + 第 1 章、P4 `analyze_repair_funnel.py` + 漏斗/案例表 + 第 3 章 + 10 张答辩手卡）全部完成并通过 Gate 1 & Gate 2 核验（`179 passed`、`verify == []`、`0.00 RMB`、`FINAL_TEST.lock` 未生成）；待 Wave 2 干净 `git commit` 与 `git tag -a freeze`。
-- [ ] **W3 冻结与锁箱测试**：等待 Wave 2 干净 `git commit` 与 `git tag -a freeze` 完成后，在 Wave 3 一次性执行 `05_final_test.py --out-dir runs/final`、生成最终锁箱图表/表格（`06_make_figures.py --final-dir runs/final`）、完成报告/PPT 统稿与最终复现终检（`verify_reproducibility_pack.py --mode quick --check-final runs/final`）。
+- [x] **W3 冻结与锁箱测试**：`git tag -a freeze`（commit `ea574a25`）后已完成一次性锁箱评估（`05_final_test.py --out-dir runs/final`，`0.00 RMB`、`FINAL_TEST.lock` 严格 1 行；`B1` `Final-Test` 净值 `1.7188` / `IR=1.025`，`B2`/`B3` `1.1194` / `+6.19%`，`E1` 空库现金 `1.0000`、`Ours+` 退化等同 `B1`）、终版图表与表格（`06_make_figures.py --final-dir runs/final`）、[FINAL_REPORT.md](../report/FINAL_REPORT.md) + [SLIDES_OUTLINE.md](../report/SLIDES_OUTLINE.md) 统稿，以及终版无 Key 禁网复现终检（`verify_reproducibility_pack.py --mode quick --check-final runs/final` 通过）。
 - [ ] **人类外部待办**：（1）核对 DeepSeek 控制台 T02 93 笔实际扣费；（2）补充固定数据包（`cn_data` 与 `data/macro/*.csv`）网盘/共享位置说明。
 
 ## 4. 决策日志（按时间倒序，追加不删）
@@ -132,7 +132,7 @@
 | K20 | `01_overview`/`02_architecture`/`03_experiments`/`README`/`HANDOFF` 已全面同步 | P1 | T04已关闭（R02-06） |
 | K21 | W2 已观察到真实自主修复的 Qlib 指标提升（140 请求→116 合法复评→42 提升 \|RankIC\|→37 多工具双升），准入 0；R03 独立核查发现其中 6 例幅度双过 `.02/.10` 门槛（最高 `+0.0240/+0.1463`），均因工程师 `-1 * ...` 双重否定与固定 `expected_sign=-1` 符号冲突被拒 | P1/P3/P5 | 复评提升有实证，报告须区分复评提升与准入并剖析该 6 例符号失配 |
 | K22 | 外层 24 次提案中 13 次（共 26 条原始及 `#fix` 响应）触及 `max_tokens=1200` 截断失效；其余 11 次因两侧 $R=5$ 均 0 入库导致三组门控均无有限配对差 | P1/P5 | W2 按原规则锁定负结果，报告不得宣称实测已识别 `E3a` 门控或 `E3d` 递归净增益 |
-| K23 | `05_final_test.py` 锁箱闭环与 `06_make_figures.py` 空库保护已在 Wave 1 零费补齐并离线通过；剩余 W2/W3 工作树干净 `git commit` 与 `git tag -a freeze` 待 Wave 2 执行 | P2/P5/P1 | 代码/单测已就绪，待 Wave 2 提交与 `freeze` 封版 |
+| K23 | `05_final_test.py` 锁箱闭环、`06_make_figures.py` 空库保护、`freeze` 标签（`ea574a25`）及一次性锁箱开箱评估均已零费完成，`verify_reproducibility_pack.py --check-final runs/final` 通过 | P2/P5/P1/P3 | 已关闭（R03-01..03 全部闭环） |
 
 ## 6. 预算台账（高峰价账面估算，控制台实扣待核）
 
@@ -153,7 +153,7 @@
 
 ```bash
 source .venv/bin/activate
-pytest -q                                        # 179 passed，零付费调用、零受限区间表现计算
+pytest -q                                        # 冻结前 179 passed；冻结开箱后 177 passed，2 项失败仅因 test_final_test_offline.py 断言 runs/FINAL_TEST.lock 不存在（真实锁箱已合法落盘）
 pytest -m qlib -q                                # 27 passed / 152 deselected
 python scripts/build_manifest.py                 # 重建受保护内核清单（45项），verify == []
 python scripts/build_data_manifest.py --verify-only   # 离线核验 Qlib 日历+成分+特征二进制快照
@@ -252,3 +252,11 @@ python scripts/dev_tools_sanity.py --cold-bench --out-dir runs/t03r_tools_sanity
 - **花费**：**0.00 元**（0 次真实 LLM API 调用，`runs/LEDGER.jsonl` SHA-256 恒为 `e098c0accd857e2721a8a0612abcde3d3628272f9c9f3e60b7d1a4578f0ea62c` 不变）。
 - **遗留 / 下一步**：由 P1 执行 Wave 2 干净 `git commit` 与 `git tag -a freeze`；随后进入 Wave 3 一次性执行 `05_final_test.py --out-dir runs/final`、运行 `06_make_figures.py --final-dir runs/final`、完成最终报告/PPT 统稿并执行 `verify_reproducibility_pack.py --mode quick --check-final runs/final`。
 - **需要别人注意**：受保护内核与 W2 实验原始工件全程未动；`freeze` 标签正式打上之前 `runs/FINAL_TEST.lock` 保持不存在，严禁提前运行无 `--synthetic` 的 `05_final_test.py`。
+
+### 2026-12-06 14:27 · P3 · W3 Wave 3 收官终检与文档归档
+- **做了什么**：在 `git tag freeze`（commit `ea574a25`）、P2 完成一次性锁箱评估 `runs/final/`（`B1` `Final-Test` 净值 `1.7188` / `IR=1.025`，`B2` `1.1194` / 年化 `+6.19%`，`E1` 空库现金 `1.0000`，`Ours+` 退化等同 `B1`，DSR 多重检验 `N=389` 全部披露）与 P5 完成 `runs/final/figures/`、`docs/report/FINAL_REPORT.md`、`docs/report/SLIDES_OUTLINE.md` 后，执行 Wave 3 Step 3 终版复现核验、全套 `pytest -q` 与全部不变量校验，并同步更新终检结果与本交接文档。
+- **改动文件**：`docs/handoff/results/W3_p3_reproducibility_result.md`、`docs/handoff/HANDOFF.md`（代码、配置、内核清单、`LEDGER.jsonl`、`runs/w2_*` 与 `runs/final/*` 零修改）
+- **测试**：`verify_reproducibility_pack.py --mode quick --check-final runs/final` → **exit 0 (`overall_ok=True`)**（`kernel=verified`, `data=verified`, `macro=verified`, `ledger_rows=2930`, `total_rmb=11.52704708`, `replays=3`, `final_check=True`）；`pytest -q` → **177 passed, 2 failed in 108.55s**（`tests/test_repro_pack.py` 5/5、`tests/test_figures_postfreeze.py` 及 27 项 Qlib 测试等全部通过；仅 `tests/test_final_test_offline.py` 中 `test_synthetic_end_to_end_empty_single_and_ours_plus_degeneration` 与 `test_safety_guards_block_before_writing_lock` 因校验冻结前预设 `assert not resolve_path("runs/FINAL_TEST.lock").exists()` 而在真实锁箱落盘后触发预期失败，按冻结纪律保留冻结代码不修改）；`verify(MANIFEST) == []`（SHA-256 `77fdf00410e701c72d9b17b5a718b837825c2d25941c3992b6ac70f6bb586773`）；`runs/FINAL_TEST.lock` 严格 1 行（`reason=first run`）。
+- **花费**：**0.00 元**（0 次真实 LLM API 调用，`runs/LEDGER.jsonl` SHA-256 保持 `e098c0accd857e2721a8a0612abcde3d3628272f9c9f3e60b7d1a4578f0ea62c` 不变，总支出 `11.52704708` 元 / 余额 `38.47295292` 元）。
+- **遗留 / 下一步**：技术与学术交付全部完成，待 P1 做最终只读收尾提交并由人类补充控制台实扣核对与网盘离线复现包链接。
+- **需要别人注意**：全套 `pytest -q` 在 `freeze` 后唯二失败均源自真实 `runs/FINAL_TEST.lock` 已合法存在这一预期事实，而非逻辑回归；所有复现回放与锁箱评估均零付费完成。
