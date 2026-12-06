@@ -1,0 +1,8 @@
+run,experiment,rounds_completed,initial_evaluated,decay_structural,decay_regime,decay_turnover_cost,decay_crowding,decay_liquidity_concentrated,decay_no_signal,decay_healthy,repair_requests,legal_re_evaluated,improved_abs_rank_ic,multi_tool_dual_improved,dual_threshold_met,repair_admitted
+w2_e1,w2_e1,90,64,24,10,7,0,1,21,1,42,37,14,12,1,0
+w2_b2,w2_b2,96,65,21,6,8,1,0,29,0,35,32,14,11,1,0
+w2_e3a,w2_e3a,60,45,16,6,2,0,2,18,1,26,18,6,6,0,0
+w2_e3b,w2_e3b,40,34,15,3,6,2,0,8,0,25,21,5,5,3,0
+w2_e3c,w2_e3c,40,21,2,3,0,0,0,16,0,5,2,0,0,0,0
+w2_e3d,w2_e3d,25,20,5,0,2,0,0,13,0,7,6,3,3,1,0
+TOTAL,all_independent_w2,351,249,83,28,25,3,3,105,2,140,116,42,37,6,0

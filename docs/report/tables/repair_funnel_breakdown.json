@@ -1,0 +1,482 @@
+{
+  "runs_analyzed": [
+    "w2_e1",
+    "w2_b2",
+    "w2_e3a",
+    "w2_e3b",
+    "w2_e3c",
+    "w2_e3d"
+  ],
+  "excluded_derived_runs": [
+    "w2_b3"
+  ],
+  "per_run": [
+    {
+      "run": "w2_e1",
+      "experiment": "w2_e1",
+      "rounds_completed": 90,
+      "initial_evaluated": 64,
+      "decay_structural": 24,
+      "decay_regime": 10,
+      "decay_turnover_cost": 7,
+      "decay_crowding": 0,
+      "decay_liquidity_concentrated": 1,
+      "decay_no_signal": 21,
+      "decay_healthy": 1,
+      "repair_requests": 42,
+      "legal_re_evaluated": 37,
+      "improved_abs_rank_ic": 14,
+      "multi_tool_dual_improved": 12,
+      "dual_threshold_met": 1,
+      "repair_admitted": 0
+    },
+    {
+      "run": "w2_b2",
+      "experiment": "w2_b2",
+      "rounds_completed": 96,
+      "initial_evaluated": 65,
+      "decay_structural": 21,
+      "decay_regime": 6,
+      "decay_turnover_cost": 8,
+      "decay_crowding": 1,
+      "decay_liquidity_concentrated": 0,
+      "decay_no_signal": 29,
+      "decay_healthy": 0,
+      "repair_requests": 35,
+      "legal_re_evaluated": 32,
+      "improved_abs_rank_ic": 14,
+      "multi_tool_dual_improved": 11,
+      "dual_threshold_met": 1,
+      "repair_admitted": 0
+    },
+    {
+      "run": "w2_e3a",
+      "experiment": "w2_e3a",
+      "rounds_completed": 60,
+      "initial_evaluated": 45,
+      "decay_structural": 16,
+      "decay_regime": 6,
+      "decay_turnover_cost": 2,
+      "decay_crowding": 0,
+      "decay_liquidity_concentrated": 2,
+      "decay_no_signal": 18,
+      "decay_healthy": 1,
+      "repair_requests": 26,
+      "legal_re_evaluated": 18,
+      "improved_abs_rank_ic": 6,
+      "multi_tool_dual_improved": 6,
+      "dual_threshold_met": 0,
+      "repair_admitted": 0
+    },
+    {
+      "run": "w2_e3b",
+      "experiment": "w2_e3b",
+      "rounds_completed": 40,
+      "initial_evaluated": 34,
+      "decay_structural": 15,
+      "decay_regime": 3,
+      "decay_turnover_cost": 6,
+      "decay_crowding": 2,
+      "decay_liquidity_concentrated": 0,
+      "decay_no_signal": 8,
+      "decay_healthy": 0,
+      "repair_requests": 25,
+      "legal_re_evaluated": 21,
+      "improved_abs_rank_ic": 5,
+      "multi_tool_dual_improved": 5,
+      "dual_threshold_met": 3,
+      "repair_admitted": 0
+    },
+    {
+      "run": "w2_e3c",
+      "experiment": "w2_e3c",
+      "rounds_completed": 40,
+      "initial_evaluated": 21,
+      "decay_structural": 2,
+      "decay_regime": 3,
+      "decay_turnover_cost": 0,
+      "decay_crowding": 0,
+      "decay_liquidity_concentrated": 0,
+      "decay_no_signal": 16,
+      "decay_healthy": 0,
+      "repair_requests": 5,
+      "legal_re_evaluated": 2,
+      "improved_abs_rank_ic": 0,
+      "multi_tool_dual_improved": 0,
+      "dual_threshold_met": 0,
+      "repair_admitted": 0
+    },
+    {
+      "run": "w2_e3d",
+      "experiment": "w2_e3d",
+      "rounds_completed": 25,
+      "initial_evaluated": 20,
+      "decay_structural": 5,
+      "decay_regime": 0,
+      "decay_turnover_cost": 2,
+      "decay_crowding": 0,
+      "decay_liquidity_concentrated": 0,
+      "decay_no_signal": 13,
+      "decay_healthy": 0,
+      "repair_requests": 7,
+      "legal_re_evaluated": 6,
+      "improved_abs_rank_ic": 3,
+      "multi_tool_dual_improved": 3,
+      "dual_threshold_met": 1,
+      "repair_admitted": 0
+    }
+  ],
+  "totals": {
+    "run": "TOTAL",
+    "experiment": "all_independent_w2",
+    "rounds_completed": 351,
+    "initial_evaluated": 249,
+    "decay_structural": 83,
+    "decay_regime": 28,
+    "decay_turnover_cost": 25,
+    "decay_crowding": 3,
+    "decay_liquidity_concentrated": 3,
+    "decay_no_signal": 105,
+    "decay_healthy": 2,
+    "repair_requests": 140,
+    "legal_re_evaluated": 116,
+    "improved_abs_rank_ic": 42,
+    "multi_tool_dual_improved": 37,
+    "dual_threshold_met": 6,
+    "repair_admitted": 0
+  },
+  "reconciliation_notes": {
+    "rounds_completed_351_vs_346": "Exact trace round_complete count across the 6 independent runs is 351 (w2_e1=90, w2_b2=96, w2_e3a=60, w2_e3b=40, w2_e3c=40, w2_e3d=25). The earlier prompt table note of 346 counted w2_e3d as 20 (champion-only) instead of 20 champ + 5 cand = 25.",
+    "single_metric_dual_threshold_extra": [
+      {
+        "run": "w2_e1",
+        "tag": "main_rsi/g8/champ/r1",
+        "tools_used": "ic_by_year|ic_by_regime|ic_horizon_curve",
+        "n_distinct_tools": 3,
+        "before_expression": "-1 * Std($volume / (EMA($volume, 20) + 1e-12), 20)",
+        "after_expression": "-1 * Std($volume / (EMA($volume, 20) + 1e-12), 20) * Std($close / Ref($close, 1), 20)",
+        "rank_ic_train_before": 0.018331260011840454,
+        "rank_ic_train_after": 0.020795811531212495,
+        "rank_ic_valid_before": 0.017931621668782677,
+        "rank_ic_valid_after": 0.022791152054454554,
+        "rank_icir_valid_before": 0.13891770704565037,
+        "rank_icir_valid_after": 0.1387791795222705,
+        "expected_sign": -1,
+        "sign_consistent_after": false,
+        "admitted": false,
+        "rejection_reason": "sign inconsistent with hypothesis or between train/valid"
+      }
+    ],
+    "single_metric_dual_threshold_note": "Among the 42-37=5 repairs that improved |RankIC_valid| without dual |RankICIR_valid| improvement, w2_e1 main_rsi/g8/champ/r1 also crossed 0.02/0.10 (+0.022791 / +0.138779 vs before +0.017932 / +0.138918) and was likewise rejected solely for sign inconsistent with expected_sign=-1.",
+    "optional_stub_tools": {
+      "ic_by_industry": "optional stub (CSMAR mapping not installed; 0 calls in traces)",
+      "extra_tools_seen": {}
+    }
+  },
+  "tool_usage_summary": {
+    "ic_by_year": {
+      "calls": 198,
+      "success": 197,
+      "errors": 1,
+      "mean_latency_s": 2.7291,
+      "median_latency_s": 2.8546,
+      "error_examples": [
+        {
+          "run": "w2_e3d",
+          "tag": "abl_no_recursion/g4/champ/r3/diag",
+          "error": "no valid daily RankIC observations across Factor-Train/Valid"
+        }
+      ],
+      "representative_observation": {
+        "run": "w2_e1",
+        "tag": "main_rsi/g1/champ/r1/diag",
+        "summary": {
+          "total_days": 2426,
+          "years_covered": [
+            "2012",
+            "2013",
+            "2014",
+            "2015",
+            "2016",
+            "2017",
+            "2018",
+            "2019",
+            "2020",
+            "2021"
+          ]
+        }
+      },
+      "note": ""
+    },
+    "rolling_ic_trend": {
+      "calls": 59,
+      "success": 59,
+      "errors": 0,
+      "mean_latency_s": 0.2953,
+      "median_latency_s": 0.0017,
+      "error_examples": [],
+      "representative_observation": {
+        "run": "w2_e1",
+        "tag": "main_rsi/g1/champ/r0/diag",
+        "summary": {
+          "slope_per_year": -0.0003,
+          "t_indicative": -0.29,
+          "n_rolling_obs": 2307
+        }
+      },
+      "note": ""
+    },
+    "ic_horizon_curve": {
+      "calls": 163,
+      "success": 162,
+      "errors": 1,
+      "mean_latency_s": 0.2178,
+      "median_latency_s": 0.0766,
+      "error_examples": [
+        {
+          "run": "w2_e3d",
+          "tag": "abl_no_recursion/g4/champ/r3/diag",
+          "error": "no valid Factor-Valid IC observations for requested horizons"
+        }
+      ],
+      "representative_observation": {
+        "run": "w2_e1",
+        "tag": "main_rsi/g1/champ/r1/diag",
+        "summary": {
+          "rank_ic_by_horizon": {
+            "1": 0.0152,
+            "5": 0.0082,
+            "10": 0.0029,
+            "20": 0.0001
+          }
+        }
+      },
+      "note": ""
+    },
+    "ic_by_regime": {
+      "calls": 160,
+      "success": 160,
+      "errors": 0,
+      "mean_latency_s": 0.213,
+      "median_latency_s": 0.003,
+      "error_examples": [],
+      "representative_observation": {
+        "run": "w2_e1",
+        "tag": "main_rsi/g1/champ/r0/diag",
+        "summary": {
+          "kind": "bull_bear",
+          "benchmark": "SH000300",
+          "by_state": {
+            "bear": {
+              "mean_rank_ic": -0.0182,
+              "days": 975
+            },
+            "bull": {
+              "mean_rank_ic": -0.0193,
+              "days": 1333
+            }
+          }
+        }
+      },
+      "note": ""
+    },
+    "ic_by_liquidity": {
+      "calls": 33,
+      "success": 32,
+      "errors": 1,
+      "mean_latency_s": 0.4379,
+      "median_latency_s": 0.2622,
+      "error_examples": [
+        {
+          "run": "w2_e3d",
+          "tag": "abl_no_recursion/g4/champ/r3/diag",
+          "error": "insufficient valid cross-sectional observations for liquidity buckets"
+        }
+      ],
+      "representative_observation": {
+        "run": "w2_e1",
+        "tag": "main_rsi/g1/champ/r0/diag",
+        "summary": {
+          "liquidity_metric": "Mean($amount, 20)",
+          "rank_ic_by_liquidity_bucket": {
+            "Q1(least liquid)": -0.0072,
+            "Q2": -0.0161,
+            "Q3": -0.0228,
+            "Q4": -0.0162,
+            "Q5(most liquid)": -0.0153
+          }
+        }
+      },
+      "note": ""
+    },
+    "crowding": {
+      "calls": 16,
+      "success": 16,
+      "errors": 0,
+      "mean_latency_s": 0.3121,
+      "median_latency_s": 0.0409,
+      "error_examples": [],
+      "representative_observation": {
+        "run": "w2_b2",
+        "tag": "baseline_fixed_v0/inner/r33/diag",
+        "summary": {
+          "max_abs_corr": 0.4745,
+          "library_size": 1
+        }
+      },
+      "note": ""
+    },
+    "cost_adjusted_ls": {
+      "calls": 47,
+      "success": 47,
+      "errors": 0,
+      "mean_latency_s": 0.199,
+      "median_latency_s": 0.1921,
+      "error_examples": [],
+      "representative_observation": {
+        "run": "w2_e1",
+        "tag": "main_rsi/g3/champ/r4/diag",
+        "summary": {
+          "ls_annual_gross": -0.1453,
+          "ls_annual_net_est": -1.1871,
+          "rank_autocorr_1d": -0.033
+        }
+      },
+      "note": ""
+    },
+    "macro_ic_link": {
+      "calls": 0,
+      "success": 0,
+      "errors": 0,
+      "mean_latency_s": null,
+      "median_latency_s": null,
+      "error_examples": [],
+      "representative_observation": null,
+      "note": "Implemented & offline-verified in tools/macro_tools.py (PMI +1M, M2_YOY/CPI_YOY/TSF_INC +2M); 0 autonomous calls in W2 traces as Diagnostician preferred ic_by_year/ic_horizon_curve/ic_by_regime within 3-step cap."
+    }
+  },
+  "e3c_comparison": {
+    "e3c_enable_react": false,
+    "e3c_tool_calls": 0,
+    "e3c_repair_requests": 5,
+    "e3c_legal_re_evaluated": 2,
+    "e3c_improved_abs_rank_ic": 0,
+    "e3c_multi_tool_dual_improved": 0,
+    "e3c_dual_improved_rate_over_requests": "0/5 (0.0%)",
+    "react_enabled_runs_repair_requests": 135,
+    "react_enabled_runs_legal_re_evaluated": 114,
+    "react_enabled_runs_multi_tool_dual_improved": 37,
+    "react_enabled_dual_improved_rate_over_requests": "37/135 (27.4%)",
+    "react_enabled_dual_improved_rate_over_legal": "37/114 (32.5%)"
+  },
+  "top_dual_improved_repairs": [
+    {
+      "run": "w2_e3d",
+      "tag": "abl_no_recursion/g4/champ/r2",
+      "tools_used": "ic_by_year|ic_by_regime|ic_horizon_curve",
+      "n_distinct_tools": 3,
+      "before_expression": "-1 * (($close / Ref($close, 1) - 1) * Std(Mean($volume, 5) / (Mean($volume, 60) + 1e-12), 20))",
+      "after_expression": "-1 * Std($close / Ref($close, 1), 20) * Std(Mean($volume, 5) / (Mean($volume, 60) + 1e-12), 20)",
+      "rank_ic_train_before": 0.029272191708292296,
+      "rank_ic_train_after": 0.019019769221609795,
+      "rank_ic_valid_before": 0.017148708202611225,
+      "rank_ic_valid_after": 0.023993866394973362,
+      "rank_icir_valid_before": 0.10425212792099414,
+      "rank_icir_valid_after": 0.14629372545936492,
+      "expected_sign": -1,
+      "sign_consistent_after": false,
+      "admitted": false,
+      "rejection_reason": "sign inconsistent with hypothesis or between train/valid"
+    },
+    {
+      "run": "w2_e1",
+      "tag": "main_rsi/g9/champ/r1",
+      "tools_used": "ic_by_year|ic_horizon_curve|cost_adjusted_ls",
+      "n_distinct_tools": 3,
+      "before_expression": "-1 * Rank($close / Ref($close, 1), 9) * Greater(EMA($volume, 20) / (EMA($volume, 60) + 1e-12), 1)",
+      "after_expression": "-1 * Mean(Rank($close / Ref($close, 1), 9), 10) * Greater(EMA($volume, 20) / (EMA($volume, 60) + 1e-12), 1)",
+      "rank_ic_train_before": 0.021845603053380677,
+      "rank_ic_train_after": 0.03481862487318179,
+      "rank_ic_valid_before": 0.018073199955331052,
+      "rank_ic_valid_after": 0.022081160836299706,
+      "rank_icir_valid_before": 0.11811821934529738,
+      "rank_icir_valid_after": 0.14364784193688548,
+      "expected_sign": -1,
+      "sign_consistent_after": false,
+      "admitted": false,
+      "rejection_reason": "sign inconsistent with hypothesis or between train/valid"
+    },
+    {
+      "run": "w2_e3b",
+      "tag": "abl_no_debate/inner/r17",
+      "tools_used": "ic_by_year|rolling_ic_trend|ic_by_regime",
+      "n_distinct_tools": 3,
+      "before_expression": "-1 * Delta($close / (Max($close, 60) + 1e-12), 5)",
+      "after_expression": "-1 * Rank($close / Ref($close, 5), 60) * (1 + Rank(Mean($amount, 20), 60))",
+      "rank_ic_train_before": 0.03797993731420073,
+      "rank_ic_train_after": 0.03783265301454114,
+      "rank_ic_valid_before": 0.019401583052095262,
+      "rank_ic_valid_after": 0.02165668056704903,
+      "rank_icir_valid_before": 0.11916315126900942,
+      "rank_icir_valid_after": 0.1284385734718524,
+      "expected_sign": -1,
+      "sign_consistent_after": false,
+      "admitted": false,
+      "rejection_reason": "sign inconsistent with hypothesis or between train/valid"
+    },
+    {
+      "run": "w2_b2",
+      "tag": "baseline_fixed_v0/inner/r71",
+      "tools_used": "ic_by_year|ic_horizon_curve|ic_by_regime",
+      "n_distinct_tools": 3,
+      "before_expression": "-1 * Skew($close / Ref($close, 1), 20) * Std(If(Less($close / Ref($close, 1), 1), $close / Ref($close, 1) - 1, 0), 5)",
+      "after_expression": "-1 * Rank(Delta($close, 5), 20) * (1 + Rank(Mean($amount, 20), 20))",
+      "rank_ic_train_before": 0.00869471407778625,
+      "rank_ic_train_after": 0.032986506035294745,
+      "rank_ic_valid_before": 0.0012703097886914564,
+      "rank_ic_valid_after": 0.021575275492164488,
+      "rank_icir_valid_before": 0.010814634397442631,
+      "rank_icir_valid_after": 0.13860150979485975,
+      "expected_sign": -1,
+      "sign_consistent_after": false,
+      "admitted": false,
+      "rejection_reason": "sign inconsistent with hypothesis or between train/valid"
+    },
+    {
+      "run": "w2_e3b",
+      "tag": "abl_no_debate/inner/r7",
+      "tools_used": "ic_by_year|rolling_ic_trend|ic_horizon_curve",
+      "n_distinct_tools": 3,
+      "before_expression": "-1 * Rank($close / Ref($close, 1), 20) * ($volume / (Mean($volume, 20) + 1e-12))",
+      "after_expression": "-1 * Rank($close / Ref($close, 1), 20) * (Mean($volume, 20) / (Mean($volume, 60) + 1e-12))",
+      "rank_ic_train_before": 0.023195004528611774,
+      "rank_ic_train_after": 0.027615283573431786,
+      "rank_ic_valid_before": 0.0169751104950274,
+      "rank_ic_valid_after": 0.020545786411774607,
+      "rank_icir_valid_before": 0.10709017907853581,
+      "rank_icir_valid_after": 0.1304096773590256,
+      "expected_sign": -1,
+      "sign_consistent_after": false,
+      "admitted": false,
+      "rejection_reason": "sign inconsistent with hypothesis or between train/valid"
+    },
+    {
+      "run": "w2_e3b",
+      "tag": "abl_no_debate/inner/r28",
+      "tools_used": "ic_by_year|rolling_ic_trend|ic_by_regime",
+      "n_distinct_tools": 3,
+      "before_expression": "-1 * (($close - Min($low, 20)) / (Max($high, 20) - Min($low, 20) + 1e-12))",
+      "after_expression": "-1 * Rank(($close - Ref($close, 1)) / (Ref($close, 1) + 1e-12), 20) * Greater(Mean($amount, 20) / (Mean($amount, 60) + 1e-12), 1)",
+      "rank_ic_train_before": 0.023026341384953353,
+      "rank_ic_train_after": 0.026257765323797495,
+      "rank_ic_valid_before": 0.007392611802350384,
+      "rank_ic_valid_after": 0.020541416676781,
+      "rank_icir_valid_before": 0.0390230018227891,
+      "rank_icir_valid_after": 0.12860048391563428,
+      "expected_sign": -1,
+      "sign_consistent_after": false,
+      "admitted": false,
+      "rejection_reason": "sign inconsistent with hypothesis or between train/valid"
+    }
+  ]
+}
