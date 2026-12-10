@@ -119,9 +119,13 @@ class MockBackend:
 
     def _meta(self, messages):
         text = messages[-1]["content"]
-        m = re.search(re.escape(SLOT_BEGIN) + r"\n?(.*?)\n?" + re.escape(SLOT_END), text, re.S)
+        # Anchor to the LAST "## Diagnostics" section so self-edits of meta_reflect.md
+        # (which itself contains "## Diagnostics" and SLOT_BEGIN/SLOT_END) keep the full slot intact.
+        head = text.rsplit("## Diagnostics", 1)[0] if "## Diagnostics" in text else text
+        b_idx = head.find(SLOT_BEGIN)
+        e_idx = head.rfind(SLOT_END)
+        content = head[b_idx + len(SLOT_BEGIN) : e_idx].strip("\n") if (b_idx != -1 and e_idx > b_idx) else ""
         slot_m = re.search(r"TARGET_SLOT:\s*(\S+)", text)
-        content = m.group(1) if m else ""
         slot = slot_m.group(1) if slot_m else "prompts/critic.md"
         suffix = "\n# mock patch\n" if slot.endswith(".py") else "\n<!-- mock patch -->\n"
         return json.dumps({

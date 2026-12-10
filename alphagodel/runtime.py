@@ -140,6 +140,8 @@ def write_run_manifest(
             "model": model,
             "temperature": float(llm_cfg.get("temperature", 0.7)),
             "max_tokens": int(llm_cfg.get("max_tokens", 1200)),
+            **({"role_max_tokens": {str(k): int(v) for k, v in llm_cfg["role_max_tokens"].items()}}
+               if llm_cfg.get("role_max_tokens") else {}),
             "thinking": thinking,
             "json_mode": bool(llm_cfg.get("json_mode", True)),
             "mock": bool(mock),

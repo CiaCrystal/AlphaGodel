@@ -70,10 +70,30 @@ class MetaScorer:
         raw = self.data.load(exprs, seg)
         return pd.DataFrame({c: preprocess(raw[c], self.cfg) for c in raw.columns})
 
+    def _valid_meta_dates(self) -> pd.Index:
+        y_mv = self.data.label("meta_valid")
+        if y_mv.empty:
+            idx = pd.Index([], name="datetime")
+            return idx
+        if isinstance(y_mv.index, pd.MultiIndex):
+            yw = y_mv.astype(float).unstack(level=1)
+            counts = yw.notna().sum(axis=1)
+            dates = counts[counts >= self.min_stocks].index.sort_values()
+        else:
+            dates = y_mv.dropna().index.sort_values()
+        dates.name = "datetime"
+        return dates
+
     def score(self, exprs: Dict[str, str]) -> Tuple[pd.Series, float]:
-        """Return (daily RankIC series on meta_valid, composite autocorrelation)."""
+        """Return (daily RankIC series on meta_valid, composite autocorrelation).
+
+        When ``exprs`` is empty, returns a zero-baseline Series aligned to valid Meta-Valid trading dates
+        and ``autocorr = 1.0`` (zero-turnover flat-cash baseline) so paired gating against a non-empty
+        candidate produces a finite Newey-West t-statistic instead of an empty index intersection.
+        """
         if not exprs:
-            return pd.Series(dtype=float), float("nan")
+            dates = self._valid_meta_dates()
+            return pd.Series(0.0, index=dates, dtype=float), 1.0
         F_tr = self._matrix(exprs, "factor_train")
         F_mv = self._matrix(exprs, "meta_valid")
         return composite_rank_ic(F_tr, self.data.label("factor_train"), F_mv, self.data.label("meta_valid"), self.min_stocks)

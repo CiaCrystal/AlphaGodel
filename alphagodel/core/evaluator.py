@@ -97,6 +97,47 @@ def ic_summary(ic: pd.Series) -> Dict[str, float]:
     return {"mean": float(ic.mean()), "std": std, "ir": float(ic.mean() / std) if std > 0 else float("nan"), "n": int(len(ic))}
 
 
+def top_k_long_excess(f: pd.Series, y: pd.Series, k: int = 50, min_stocks: int = 30) -> pd.Series:
+    """Daily equal-weight Top-K long-only excess return over the cross-sectional universe mean.
+
+    Decouples pure A-share long-side alpha from short-side crash detection without touching any backtest state.
+    """
+    if f.empty or y.empty or k < 1:
+        return pd.Series(dtype=float)
+    fw = f.astype(float).unstack(level=1)
+    yw = y.astype(float).unstack(level=1)
+    fw, yw = fw.align(yw, join="inner")
+    valid = fw.notna() & yw.notna()
+    keep = valid.sum(axis=1) >= min_stocks
+    if not keep.any():
+        return pd.Series(dtype=float)
+    fw = fw.loc[keep].where(valid.loc[keep])
+    yw = yw.loc[keep].where(valid.loc[keep])
+    # Rank descending (1 = highest factor score); select top-k each day
+    ranks = fw.rank(axis=1, ascending=False, method="first")
+    in_top = ranks <= float(k)
+    top_mean = yw.where(in_top).mean(axis=1)
+    univ_mean = yw.mean(axis=1)
+    out = (top_mean - univ_mean).dropna().sort_index()
+    out.index.name = "datetime"
+    return out
+
+
+def top_k_summary(excess: pd.Series) -> Dict[str, float]:
+    ex = excess.dropna()
+    if ex.empty:
+        return {"mean_daily": float("nan"), "ann_excess": float("nan"), "ir": float("nan"), "hit_rate": float("nan"), "n": 0}
+    mu = float(ex.mean())
+    std = float(ex.std())
+    return {
+        "mean_daily": mu,
+        "ann_excess": mu * 252.0,
+        "ir": float(mu / std) if std > 0 else float("nan"),
+        "hit_rate": float((ex > 0).mean()),
+        "n": int(len(ex)),
+    }
+
+
 def ic_by_year(ic: pd.Series) -> Dict[str, float]:
     ic = ic.dropna()
     if ic.empty:

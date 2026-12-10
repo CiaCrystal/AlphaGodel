@@ -61,12 +61,14 @@ AlphaGodel/
 | 数据前瞻收益 | `DataAccess.forward_return(h: int, segment: str, market: Optional[str]) -> pd.Series` | `core/data.py`（隔离期缓冲，尾部样本精确对齐） |
 | 基准指数收益 | `DataAccess.benchmark_return(segment: str, benchmark: Optional[str]) -> pd.Series` | `core/data.py`（受限 INNER 访问，日频 `SH000300` 指数收益） |
 | 标签获取 | `DataAccess.label(segment: str) -> pd.Series` | `core/data.py`（等价于 `forward_return(1, segment)`） |
-| 评估 | `Evaluator.evaluate(card: FactorCard, library_exprs: dict[str,str]) -> FactorReport` | `core/evaluator.py`（离线替身：`synthetic.SyntheticEvaluator`） |
-| Meta-Valid 打分 | `MetaScorer.score(exprs) -> (daily RankIC Series, autocorr)` | `core/composite.py`（离线替身：`synthetic.synthetic_scorer`） |
+| DSL 静态极性 | `dsl.has_top_level_negation(expr)` · `dsl.strip_top_level_negation(expr)` · `dsl.wrap_top_level_negation(expr)` · `dsl.align_expected_sign(expr, expected_sign)` | `core/dsl.py`（纯 AST 静态极性规范化，零数据读取） |
+| 评估 | `Evaluator.evaluate(card: FactorCard, library_exprs: dict[str,str]) -> FactorReport` · `top_k_long_excess(f, y, k=50)` | `core/evaluator.py`（离线替身：`synthetic.SyntheticEvaluator`） |
+| Meta-Valid 打分 | `MetaScorer.score(exprs) -> (daily RankIC Series, autocorr)` | `core/composite.py`（空库返回对齐 `meta_valid` 有效交易日的全 `0.0` 序列与 `autocorr=1.0`；离线替身：`synthetic.synthetic_scorer`） |
 | 门控 | `paired_gate(ric_cand, ric_champ, k, ...) -> GateResult` | `core/gate.py` |
 | 组合指令执行 | `execute_portfolio_order(order: PortfolioOrder, library_exprs, cfg, data=None, eval_segment="factor_valid") -> BacktestResult` | `core/backtest.py`（含 `validate_executable_order` 约束校验与空库现金零交易语义） |
 | 工具与上下文 | `ToolContext.from_data(cfg, data, factor_expr, library_exprs=None, macro_dir=None, use_shared_cache=True)` · `call_tool(name, args, ctx: ToolContext) -> dict` | `tools/context.py`、`tools/__init__.py` |
-| LLM 与预算预留 | `LLMClient.chat_json(role, messages, call_tag, required_keys) -> (dict, LLMResponse)` · `BudgetLedger.reserve / settle / retain_uncertain` | `core/llm.py`、`core/budget.py` |
+| LLM 与预算预留 | `LLMClient.chat_json(role, messages, call_tag, required_keys)` · `LLMClient.max_tokens_for(role)` · `BudgetLedger.reserve / settle / retain_uncertain` | `core/llm.py`（支持 `role_max_tokens` 按角色覆盖）、`core/budget.py` |
+| 元补丁解析 | `parse_meta_proposal(text) -> Optional[dict]` | `meta/meta_agent.py`（双模式：JSON 元数据头 + `<<<SLOT_BEGIN>>>...<<<SLOT_END>>>` 原生分隔符块，向后兼容纯 JSON `new_content`） |
 | 启动前完整性 | `preflight_integrity(cfg, no_manifest=False, manifest_override=None) -> Optional[Path]` · `write_run_manifest(...)` | `runtime.py`、`core/integrity.py` |
 | 内层 | `InnerLoop.run(library, n_rounds, seed, tag) -> (InnerRunResult, [(card, report)])` | `agents/inner_loop.py` |
 | 外层 | `OuterLoop.generation(k) -> GenomeRecord` | `meta/outer_loop.py` |

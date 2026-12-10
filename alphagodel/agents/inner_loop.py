@@ -15,6 +15,7 @@ from alphagodel.agents.curator import Curator
 from alphagodel.agents.diagnostician import Diagnostician
 from alphagodel.agents.engineer import Engineer
 from alphagodel.agents.researcher import Researcher
+from alphagodel.core import dsl
 from alphagodel.core.admission import hard_bounds
 from alphagodel.core.llm import LLMClient, LLMError, LLMTransportError
 from alphagodel.core.tracelog import NullTracer, TraceLogger
@@ -135,8 +136,9 @@ class InnerLoop:
                 t.log("round_end", reason="dsl failure", errors=errs)
                 self._curate(log, draft, None, None, tag)
                 return log
+            aligned_sign = dsl.align_expected_sign(expr, draft["expected_sign"])
             card = FactorCard(fid=f"{self.genome.version}:{tag}", hypothesis=draft["hypothesis"], mechanism=draft["mechanism"],
-                              expression=expr, expected_sign=draft["expected_sign"],
+                              expression=expr, expected_sign=aligned_sign,
                               parent_fid=(plan.target_fids[0] if plan.mode == "refine" and plan.target_fids else None),
                               genome_version=self.genome.version, tags=draft.get("tags", []))
             log.fid = card.fid
@@ -153,7 +155,7 @@ class InnerLoop:
                 steps = self.icfg.get("react_max_steps", 3) if self.icfg.get("enable_react", True) else 0
                 diag = self.diagnostician.diagnose(self.genome, rep, ctx, f"{tag}/diag", max_steps=steps)
                 log.decay_type = diag.decay_type
-                card, rep = self._maybe_repair(card, rep, diag, lib_exprs, tag, log)
+                card, rep = self._maybe_repair(card, rep, diag, lib_exprs, tag, log, lib=lib)
                 self.diagnoses[card.fid] = diag
 
             # 7) Admit (genome policy, then kernel hard bounds)
@@ -174,25 +176,79 @@ class InnerLoop:
             t.log("round_end", admitted=False, reason=f"llm_error: {e}")
             return log
 
-    def _maybe_repair(self, card, rep, diag, lib_exprs, tag, log):
+    def _passes_admission(self, card: FactorCard, rep: FactorReport, lib_summary: Dict[str, Any], lib_len: int) -> bool:
+        if rep.error:
+            return False
+        dec = self.admit_fn(rep.to_dict(), lib_summary, card.to_dict())
+        if not dec.get("admit"):
+            return False
+        ok, _ = hard_bounds(rep, lib_len, self.cfg)
+        return bool(ok)
+
+    def _is_better_repair(
+        self,
+        cur_card: FactorCard,
+        cur_rep: FactorReport,
+        cand_card: FactorCard,
+        cand_rep: FactorReport,
+        lib_summary: Dict[str, Any],
+        lib_len: int,
+    ) -> bool:
+        if cand_rep.error:
+            return False
+        adm_cur = self._passes_admission(cur_card, cur_rep, lib_summary, lib_len)
+        adm_cand = self._passes_admission(cand_card, cand_rep, lib_summary, lib_len)
+        if adm_cand and not adm_cur:
+            return True
+        if adm_cur and not adm_cand:
+            return False
+        cur_key = (int(bool(cur_rep.sign_consistent)), abs(_nz(cur_rep.rank_ic_valid)), abs(_nz(cur_rep.rank_icir_valid)))
+        cand_key = (int(bool(cand_rep.sign_consistent)), abs(_nz(cand_rep.rank_ic_valid)), abs(_nz(cand_rep.rank_icir_valid)))
+        return cand_key > cur_key
+
+    def _maybe_repair(self, card, rep, diag, lib_exprs, tag, log, lib: Optional[FactorLibrary] = None):
         hints = self.repair_fn(diag.to_dict())
-        pre = self.admit_fn(rep.to_dict(), {}, card.to_dict())
-        if not hints or pre.get("admit") or self.icfg.get("repair_max_attempts", 1) < 1:
+        lib_summary = lib.summary() if lib is not None else {}
+        lib_len = len(lib) if lib is not None else len(lib_exprs)
+        max_attempts = int(self.icfg.get("repair_max_attempts", 1))
+        if not hints or self._passes_admission(card, rep, lib_summary, lib_len) or max_attempts < 1:
             return card, rep
-        expr2, errs = self.engineer.implement(
-            self.genome, self.cfg, {"hypothesis": card.hypothesis, "expected_sign": card.expected_sign}, f"{tag}/repair",
-            repair={"expression": card.expression, "diagnosis": diag.to_dict(), "hints": hints},
-            max_retries=self.icfg.get("engineer_max_retries", 1))
-        log.dsl_errors += errs
-        if expr2 is None:
-            return card, rep
-        card2 = FactorCard.from_dict({**card.to_dict(), "fid": card.fid + "+fix", "expression": expr2, "parent_fid": card.fid})
-        rep2 = self.evaluator.evaluate(card2, lib_exprs)
-        better = (not rep2.error) and abs(_nz(rep2.rank_ic_valid)) > abs(_nz(rep.rank_ic_valid))
-        log.repaired = bool(better)
-        self.tracer.log("repair", tag=tag, before=rep.to_dict(), after=rep2.to_dict(), kept=better,
-                        before_expression=card.expression, after_expression=card2.expression)
-        return (card2, rep2) if better else (card, rep)
+
+        cur_card, cur_rep = card, rep
+        kept_any = False
+        for attempt in range(max_attempts):
+            if self._passes_admission(cur_card, cur_rep, lib_summary, lib_len):
+                break
+            repair_tag = f"{tag}/repair" if attempt == 0 else f"{tag}/repair{attempt + 1}"
+            expr2, errs = self.engineer.implement(
+                self.genome, self.cfg, {"hypothesis": cur_card.hypothesis, "expected_sign": cur_card.expected_sign},
+                repair_tag,
+                repair={"expression": cur_card.expression, "diagnosis": diag.to_dict(), "hints": hints},
+                max_retries=self.icfg.get("engineer_max_retries", 1))
+            log.dsl_errors += errs
+            if expr2 is None:
+                continue
+            neg_before = dsl.has_top_level_negation(cur_card.expression)
+            neg_after = dsl.has_top_level_negation(expr2)
+            sign2 = -cur_card.expected_sign if (neg_before != neg_after) else cur_card.expected_sign
+            next_fid = cur_card.fid + "+fix"
+            card2 = FactorCard.from_dict({
+                **cur_card.to_dict(),
+                "fid": next_fid,
+                "expression": expr2,
+                "expected_sign": sign2,
+                "parent_fid": card.fid,
+            })
+            rep2 = self.evaluator.evaluate(card2, lib_exprs)
+            better = self._is_better_repair(cur_card, cur_rep, card2, rep2, lib_summary, lib_len)
+            self.tracer.log("repair", tag=tag, attempt=attempt, before=cur_rep.to_dict(), after=rep2.to_dict(),
+                            kept=better, before_expression=cur_card.expression, after_expression=card2.expression,
+                            before_sign=cur_card.expected_sign, after_sign=card2.expected_sign)
+            if better:
+                cur_card, cur_rep = card2, rep2
+                kept_any = True
+        log.repaired = bool(kept_any)
+        return cur_card, cur_rep
 
     def _curate(self, log: RoundLog, draft, rep: Optional[FactorReport], diag: Optional[Diagnosis], tag: str) -> None:
         summary = {"plan": log.plan, "hypothesis": draft.get("hypothesis"), "critic": log.critic_verdicts,

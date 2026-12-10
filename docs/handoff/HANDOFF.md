@@ -3,7 +3,7 @@
 > **用途**：人与人、人与 AI Agent、Agent 与 Agent 之间的交接。任何人（或 Agent）开始工作前先通读本文件；结束工作前必须更新本文件（规则见 [AGENTS.md](../../AGENTS.md)）。
 > **原则**：只写事实与决定；过时内容直接改掉，不要累积；历史留在“会话日志”和 git 记录里。
 
-**最后更新** 2026-12-06 · P3（代表 W3 团队收官终检） · **W3 全部交付与终检完成：`git tag freeze`（`ea574a25`）后一次性锁箱评估（`runs/final/`）、锁箱图表与 `report_tables.md`、最终学术报告（[FINAL_REPORT.md](../report/FINAL_REPORT.md)）、课堂 PPT 大纲（[SLIDES_OUTLINE.md](../report/SLIDES_OUTLINE.md)）及无 Key 禁网终检（`verify_reproducibility_pack.py --mode quick --check-final runs/final`）全部通过，全程 0.00 元新增 LLM 费用**。[P2 锁箱报告](results/T05R_p2_lockbox_pipeline.md) · [P5 图表报告](results/T05R_p5_figures_and_audit.md) · [P3 复现报告](results/W3_p3_reproducibility_result.md) · [P4 案例报告](results/W3_p4_cases_result.md)。
+**最后更新** 2026-12-10 · Antigravity（分支 `feat/rsi-v2-nonempty`） · **完成 RSI v2 非空因子库四大根因修复与 12 代真实闭环验证（`runs/v2_main_rsi`）**：统一正向 `+1` 极性静态归一化（`core/dsl.py` + `genomes/v1_canonical` + `agents/inner_loop.py`）、解除 `MetaScorer` 空库 vs 非空库配对门控死锁（`core/composite.py`）、支持 `role_max_tokens` 与 `MetaAgent` 分隔符双模式解析（`core/llm.py` + `meta/meta_agent.py`）、新建 `configs/exp/main_rsi_v2.yaml`（`R=15`、`react_max_steps=5`、`repair_max_attempts=2`）。`v2_main_rsi` 12 代全程 **12/12 补丁有效（0% 截断）**、**0 例双重否定误拒**、**23/24 次非空 `MetaScorer` 评估**，最终入库 **3 个正极性低相关行为反转因子**，组合经理 `no_trade == False`（`Factor-Valid` 复合 `RankIC = +0.0271 / IR = +0.1621`，`Meta-Valid` 复合 `RankIC = +0.0156 / IR = +0.0926`）；`main`、`freeze` 标签、`runs/w2_*` 与 `runs/final/` 及 `FINAL_TEST.lock` 全程零触碰。
 
 ---
 
@@ -26,22 +26,22 @@
 | 配置 | `alphagodel/config.py`, `configs/` | P1 | ✅ | 单继承 + 深合并；新增 `configs/exp/t04_smoke.yaml` 与 `configs/replay/r007_t02_real_inner_v4.json` |
 | 数据结构 | `alphagodel/schemas.py` | P1 | ✅ | 改动即接口变更 |
 | 数据访问 / 切分 | `core/data.py` | P2 | ✅ | `v4` `DataIdentity`/`SegmentIdentity`：含日历+成分+特征二进制三层哈希与 `qlib_manifest.json` 校验；`init_qlib` 冲突保护/重初始化；标签隔离缓冲保持通过 |
-| DSL | `core/dsl.py` | P2 | ✅ | 白名单、前视静态检查、深度、相似度 |
+| DSL | `core/dsl.py` | P2 | ✅ | 白名单、前视静态检查、深度、相似度；新增纯 AST 极性辅助（`has_top_level_negation` / `strip_top_level_negation` / `wrap_top_level_negation` / `align_expected_sign`） |
 | 动态因果检验 | `core/causality.py` | P2 | ✅ | R01 独立反事实：原生 Qlib 前视序列会漏检，截断路径可检出；只证明当前本地单线程因子路径 |
-| 评估器 | `core/evaluator.py` | P2 | ✅ | 因子(128 FIFO)与标签(32 FIFO)缓存统一消费 `SegmentIdentity`+`PreprocessIdentity`，配置变更同步失效，1000键淘汰已测 |
-| 合成 / MetaScorer | `core/composite.py` | P2 | ✅ | LGBM 四因子 Valid=+0.0179/+0.1414；真实非空预置库 2 代正式 gate 冒烟已验收（仅输出设计标量） |
-| 回测 | `core/backtest.py` | P2/P1 | ✅ | `execute_portfolio_order` 跑通非空订单→信号(linear/lgbm)→Valid 净值与8指标及 B1 对比；不兼容 `max_weight` 显式拒绝，空库显式零交易 |
+| 评估器 | `core/evaluator.py` | P2 | ✅ | 因子(128 FIFO)与标签(32 FIFO)缓存统一消费 `SegmentIdentity`+`PreprocessIdentity`；新增纯多头 `top_k_long_excess` / `top_k_summary` |
+| 合成 / MetaScorer | `core/composite.py` | P2 | ✅ | `MetaScorer.score({})` 返回对齐 `meta_valid` 有效交易日的全 `0.0` 基准序列与 `autocorr=1.0`，解除空库 vs 非空库门控 `NaN` 死锁 |
+| 回测 | `core/backtest.py` | P2/P1 | ✅ | `execute_portfolio_order` 跑通非空订单→信号(linear/lgbm)→Valid/Meta-Valid 净值与8指标；`v2_main_rsi` 真实非空 3 因子订单 `no_trade=False` |
 | 内核入库硬边界 | `core/admission.py` | P2 | ✅ | `max_corr_lib<=0.90`, `require_causality=True`, `max_library_size=60` |
-| 显著性门控 | `core/gate.py` | P1 | ✅ | Newey-West + τ_k |
-| LLM 客户端 | `core/llm.py`, `core/mock_llm.py` | P3 | ✅ | UTF-8 字节+协议封装最坏成本上界，禁用 SDK 隐藏重试；`v2` 请求参数敏感缓存与显式 `legacy_v1` 隔离；`3a1765e` 无Key禁网回放通过 |
-| 预算账本 | `core/budget.py` | P3 | ✅ | `budget_key`/`experiment`/`task_key` 三维分离；跨实例/跨进程 `flock` 原子预留与未知计费保留；93笔旧流水只读归 `dev`，不可归属记录 fail-closed |
-| 完整性校验 | `core/integrity.py`, `runtime.py` | P1 | ✅ | 45 项受保护文件 `verify=[]`；`preflight_integrity` 与 `OuterLoop` 启动前零费拦截已验证 |
+| 显著性门控 | `core/gate.py` | P1 | ✅ | Newey-West + τ_k；空库冠军 (`turnover=0.0`) vs 非空候选边界已单测与实测核验（Gen 12 `t=3.263 > tau_12=2.229` 触发换手安全否决） |
+| LLM 客户端 | `core/llm.py`, `core/mock_llm.py` | P3 | ✅ | 新增 `role_max_tokens` 按角色覆盖（未配置时保持原 `v2` 缓存键）；UTF-8 上界 + 原子预留；`MockBackend._meta` 支持自编辑 `meta_reflect.md` |
+| 预算账本 | `core/budget.py` | P3 | ✅ | `budget_key`/`experiment`/`task_key` 三维分离；`main_rsi_v2` 独立预算桶已接入 |
+| 完整性校验 | `core/integrity.py`, `runtime.py` | P1 | ✅ | 45 项受保护文件已重建清单 `verify=[]`（SHA-256 `26e7f0479e66...`） |
 | 轨迹日志 | `core/tracelog.py` | P3 | ✅ | |
-| 诊断工具 | `tools/*.py` | P4/P2 | ✅ | 8/8 工具与 4 宏观缓存离线通过；`_SHARED_MEMO` 严格绑定受保护 `DataAccess` 的 `SegmentIdentity` `v4`，异源/异区间零串值 |
-| 内层 Agent | agents/*.py | P3 | ✅ | 真实轨迹 140 轮请求修复，116 轮合法复评，37 轮经多工具且两项指标提高，修复后入库 0。B2 检查点与熔断完成验收 |
-| 诊断师 ReAct | agents/diagnostician.py | P4 | ✅ | W2 真实调用、修复与复评均有逐轮 tag。E3c 的 40 轮无工具调用 |
-| 基因组 v0 | `genomes/v0/` | P1/P3/P4 | ✅ | `.02/.10`（日频未年化 RankICIR）与数据尺度/宏观护栏已合入，当前树哈希 `f9984b0f...`，正式实验前保持冻结 |
-| 外层循环 | meta/*.py | P1 | ✅ | E1 12 代、E3a 8 代、E3d 4 代均完成。三组最终库为空，现任保留 v0，无有限配对差；锁箱 `selection_gap_*.csv` 与 PBO 退化保护均已落盘 `runs/final/` |
+| 诊断工具 | `tools/*.py` | P4/P2 | ✅ | 8/8 工具与 4 宏观缓存离线通过；`v2_main_rsi` 实测调用 938 次工具 |
+| 内层 Agent | agents/*.py | P3 | ✅ | `InnerLoop` 新增初评/修复纯语法静态极性对齐、多轮修复 (`repair_max_attempts=2`) 与准入优先 `better` 判定；`v2_main_rsi` 0 例符号误拒、5 轮入库（最终冠军库 3 因子） |
+| 诊断师 ReAct | agents/diagnostician.py | P4 | ✅ | `v2_main_rsi` 启用 `react_max_steps=5`，219 个诊断上下文调用 938 次工具 |
+| 基因组 v0 / v1 / v2 | `genomes/{v0,v1_canonical,v2_low_turnover}/` | P1/P3/P4 | ✅ | `v0` 字节冻结；`v1_canonical` 推行 `+1` 极性与分隔符元协议；`v2_low_turnover` 新增 `autocorr_1d>=0.50`、`max_corr_lib<=0.65` 与机制均衡探索 |
+| 外层循环 | meta/*.py | P1 | ✅ | `MetaAgent` 支持 JSON 元数据头 + `<<<SLOT_BEGIN>>>...<<<SLOT_END>>>` 原生块双模式解析；`v2_main_rsi` 12/12 补丁有效（0% 截断）、23/24 非空 `MetaScorer` 评估 |
 | 审计 | `audit/*.py` | P5 | ✅ | E4 A/B 各 10 次真实答复（均 0 命中）；锁箱 DSR/PBO（`N=389`，`127` DSL 拦截 + `1` 动态因果拦截）、空库 `selection_gap_e1_vs_e3a.png`、E5 稳健性图与 `report_tables.md` 已在 `runs/final/` 生成 |
 | 脚本 | `scripts/` | 全员 | ✅ | 一次性 `05_final_test.py --out-dir runs/final`（0 元复用盲态订单，单条 `FINAL_TEST.lock`）、`06_make_figures.py --final-dir runs/final`、`verify_reproducibility_pack.py --mode quick --check-final runs/final` 与 `analyze_repair_funnel.py` 全部实测通过 |
 | 宏观数据 | `scripts/fetch_macro.py` | P4 | ✅ | `PMI`/`M2_YOY`/`CPI_YOY` 各 226 行，`TSF_INC` 136 行，`verify-only` 4/4；`PMI`+1M 其余 +2M，无 vintage 局限已披露 |
@@ -71,13 +71,16 @@
 ### 进行中 / 待办（W3）
 
 - [x] **T05R · P2/P5/P3/P4** [冻结前锁箱脚本闭环与 Wave 1 并行交付](tasks/T05R_pre_freeze_lockbox_readiness.md)：Wave 1 四路（P2 `05_final_test.py` + `test_final_test_offline.py`、P5 `06_make_figures.py --final-dir` + `03_experiments.md` E3d 修正 + `test_figures_postfreeze.py`、P3 `verify_reproducibility_pack.py` + `test_repro_pack.py` + `README.md`/`data/README.md` + 第 1 章、P4 `analyze_repair_funnel.py` + 漏斗/案例表 + 第 3 章 + 10 张答辩手卡）全部完成并通过 Gate 1 & Gate 2 核验（`179 passed`、`verify == []`、`0.00 RMB`、`FINAL_TEST.lock` 未生成）；待 Wave 2 干净 `git commit` 与 `git tag -a freeze`。
-- [x] **W3 冻结与锁箱测试**：`git tag -a freeze`（commit `ea574a25`）后已完成一次性锁箱评估（`05_final_test.py --out-dir runs/final`，`0.00 RMB`、`FINAL_TEST.lock` 严格 1 行；`B1` `Final-Test` 净值 `1.7188` / `IR=1.025`，`B2`/`B3` `1.1194` / `+6.19%`，`E1` 空库现金 `1.0000`、`Ours+` 退化等同 `B1`）、终版图表与表格（`06_make_figures.py --final-dir runs/final`）、[FINAL_REPORT.md](../report/FINAL_REPORT.md) + [SLIDES_OUTLINE.md](../report/SLIDES_OUTLINE.md) 统稿，以及终版无 Key 禁网复现终检（`verify_reproducibility_pack.py --mode quick --check-final runs/final` 通过）。
-- [ ] **人类外部待办**：（1）核对 DeepSeek 控制台 T02 93 笔实际扣费；（2）补充固定数据包（`cn_data` 与 `data/macro/*.csv`）网盘/共享位置说明。
+- [x] **W3 冻结与锁箱测试**：`git tag -a freeze`（commit `ea574a25`）后已完成一次性锁箱评估（`runs/final/`）、终版图表/报告与无 Key 禁网复现终检。
+- [x] **V2 非空 RSI 根因修复与 12 代真实闭环（`feat/rsi-v2-nonempty`）**：完成极性静态归一化（`core/dsl.py` + `genomes/v1_canonical` + `agents/inner_loop.py`）、`MetaScorer` 空库全 0 基准序列（`core/composite.py`）、`role_max_tokens` 与 `MetaAgent` 分隔符双模式解析（`core/llm.py` + `meta/meta_agent.py`）及 `configs/exp/main_rsi_v2.yaml`；通过 15 项新增单测、`v2_smoke_g2` 2 代预检与 `v2_main_rsi` 12 代真实运行（最终 3 因子入库、12/12 补丁有效、0% 截断、`no_trade == False`）。
+- [x] **V3 低换手护栏、Top-50 纯多头与 `Ours+` 验证评估**：新建 `genomes/v2_low_turnover/`、`configs/exp/main_rsi_v3.yaml`、`core/evaluator.py::top_k_long_excess` 与 `scripts/eval_ours_plus_valid.py`（严格限 `Factor-Valid`/`Meta-Valid`，零触碰 `final_test`）。`runs/v3_main_rsi` 跑至第 5 代候选臂时因 DeepSeek 余额不足（HTTP 402）中断（已安全落盘前 4 代检查点与第 5 代冠军臂低换手因子缓存，充值后可 `--resume`）；受控 `Ours+` 对比证实 `Ours+ (Alpha158 + V2/V2低换手/V3-g5)` 在样本外 `Meta-Valid` 上全面超越 `B1`。
+- [ ] **人类外部待办**：（1）为 DeepSeek 账户充值后可选执行 `--resume` 跑完 `runs/v3_main_rsi` 第 5–12 代；（2）核对 DeepSeek 控制台实扣费；（3）补充固定数据包网盘/共享位置说明。
 
 ## 4. 决策日志（按时间倒序，追加不删）
 
 | 日期 | 决策 | 理由 | 影响 |
 |---|---|---|---|
+| 2026-12-10 | 在独立分支 `feat/rsi-v2-nonempty` 新建 `genomes/v1_canonical` 与 `configs/exp/main_rsi_v2.yaml`（保留 `genomes/v0` 与 `configs/exp/main_rsi.yaml` 零改动），并在内核中实现纯 AST 极性对齐、`MetaScorer` 空库全 0 基准序列、`role_max_tokens` 与 `MetaAgent` 分隔符双模式解析 | 彻底消除 `-1 * (...)` 双重否定符号碰撞、空库 vs 非空库配对门控 `NaN` 死锁与外层 54.2% JSON 截断，同时避免破坏冻结历史配置与 `v0` 树哈希；Qlib 实测不支持一元负号 `-(...)` 故 `wrap_top_level_negation` 统一使用 `-1 * (...)` | `core/{dsl.py,composite.py,llm.py,mock_llm.py,MANIFEST.sha256.json}`, `agents/inner_loop.py`, `meta/meta_agent.py`, `runtime.py`, `genomes/v1_canonical/`, `configs/exp/main_rsi_v2.yaml`, `scripts/{03_run_rsi.py,run_valid_portfolio.py}` |
 | 2026-11-28 | R03 裁定 W2 实验（`R008–R016`）全部采信且禁止付费重跑；必须在打 `freeze` 标签前先完成 T05R 锁箱脚本闭环、空库退化保护与干净提交，且 `05_final_test.py` 默认直接复用已冻结 `portfolio_order.json` | `05_final_test.py` 当前先写锁再抛 `NotImplementedError`，空库 `gap_curves` 会抛 `KeyError`；脚本层实现可保持 `MANIFEST.sha256.json` 与 15 项 W2 回放兼容，复用盲态订单可实现锁箱 0 元 LLM 支出 | `scripts/05_final_test.py`, `scripts/06_make_figures.py`, `tests/test_final_test_offline.py` |
 | 2026-11-28 | B2 按完整轮次原子提交，B3 取已提交轮次中的准入 ID。组合经理用 final 独立任务预算。E3 缓存路径分离以允许独立并行 | 预算触顶与断点重启均保留已完成状态。研究等额比较独立于组合订单费用 | 02、03、export_b3、run_valid_portfolio、replay_w2 |
 | 2026-11-17 | 启动前强制 `preflight_integrity`；M1 采用人工预置四因子库验收非空订单与正式非空 gate 冒烟；重估 E1 满负载为 1.0–2.6h，B2 按等额账本支出停止 | 防止清单失配时先跑付费现任内层再作废；区分接口闭环验收与自主发现；纠正 0 库早退样本的 35min 外推 | `runtime.py`, `meta/outer_loop.py`, `core/backtest.py`, `scripts/03_run_rsi.py`, `scripts/dev_m1_integration.py` |
@@ -146,8 +149,10 @@
 | abl_no_react | 3.0 | 1.05175216 | w2_e3c 已完成 40 轮和 236 笔结算 |
 | abl_no_recursion | 3.0 | 0.84688784 | E3d 从 v0 独立运行 4 代，222 次结算 |
 | audit | 2.0 | 0.17800228 | E4 双条件各 10 次，共 20 次结算 |
-| final | 0.5 | 0.01045024 | B2、B3、E3b、E3c 独立 PM 各 1 次。空库组合 0 元 |
-| **合计** | **47.5**（预留 2.5） | **11.52704708** | 总 50 元预算余额 **38.47295292**（`final` 桶余额 **0.48954976**）。R03 独立 `Decimal` 逐笔重算全部 2,930 行（93 旧 + 2,837 新）0 偏差；前 93 笔前缀 SHA-256 为 `5172a317b333994e7d75e6c19e54c184ac01cbe4bc5e9aba443a17d5a430ea1c`，全账本 SHA-256 为 `e098c0accd857e2721a8a0612abcde3d3628272f9c9f3e60b7d1a4578f0ea62c`。 |
+| final | 0.5（v2 配置扩容至 100.0） | 0.17144624（实结 0.01411424 + 沙箱拦截保留 0.15733200） | W2 4 次 PM（0.01045024）+ `v2_main_rsi/portfolio` 1 次实结 PM（0.00366400）+ 5 笔沙箱禁网保留 |
+| main_rsi_v2 | 2000.0 | 16.46912228（实结 16.28935628 + 沙箱拦截保留 0.17976600） | `v2_smoke_g2`（624 实结 2.35737728 + 5 笔沙箱保留 0.17976600）+ `v2_main_rsi`（3,445 实结 13.93197900） |
+| main_rsi_v3 | 2000.0 | 5.60176080（实结 5.38894680 + HTTP 402 保守保留 0.21281400） | `v3_main_rsi`（1,454 实结 5.38894680 + 5 笔 HTTP 402 保留 0.21281400；完成 4 代+第 5 代冠军臂缓存，待充值 `--resume`） |
+| **合计** | W2: 47.5 / V2-V3: 5000.0 | **33.75892616**（实结 **33.20901416**） | W2 冻结前 2,930 行（`11.52704708` 元）前缀完整保留；V2/V3 分支新增 5,539 行（5,524 笔实结 `21.68196708` 元 + 15 笔 `uncertain_retained` 保守保留 `0.54991200` 元）。 |
 
 ## 7. 常用命令
 
@@ -260,3 +265,19 @@ python scripts/dev_tools_sanity.py --cold-bench --out-dir runs/t03r_tools_sanity
 - **花费**：**0.00 元**（0 次真实 LLM API 调用，`runs/LEDGER.jsonl` SHA-256 保持 `e098c0accd857e2721a8a0612abcde3d3628272f9c9f3e60b7d1a4578f0ea62c` 不变，总支出 `11.52704708` 元 / 余额 `38.47295292` 元）。
 - **遗留 / 下一步**：技术与学术交付全部完成，待 P1 做最终只读收尾提交并由人类补充控制台实扣核对与网盘离线复现包链接。
 - **需要别人注意**：全套 `pytest -q` 在 `freeze` 后唯二失败均源自真实 `runs/FINAL_TEST.lock` 已合法存在这一预期事实，而非逻辑回归；所有复现回放与锁箱评估均零付费完成。
+
+### 2026-12-10 15:00 · Antigravity · RSI v2 非空因子库修复与实测验证
+- **做了什么**：切出独立分支 `feat/rsi-v2-nonempty`，完成 4 项根因修复与全链路真实验证——（1）在 `core/dsl.py` 新增纯 AST 极性检测/规范化函数（零行情前视），新建 `genomes/v1_canonical` 推行 Canonical `+1` 正向选股极性（保留 `genomes/v0` 零改动），在 `agents/inner_loop.py` 实现初评/修复静态极性对齐、多轮修复 (`repair_max_attempts`) 与准入优先 `better` 判定；（2）修复 `core/composite.py` 中 `MetaScorer.score({})` 返回对齐 `meta_valid` 有效交易日的全 `0.0` 基准序列与 `autocorr=1.0`，解除空库 vs 非空库配对门控 `NaN` 死锁；（3）在 `core/llm.py` 支持 `role_max_tokens` 按角色覆盖（保持原 `v2` 缓存键兼容），在 `meta/meta_agent.py` 实现 JSON 元数据头 + `<<<SLOT_BEGIN>>>...<<<SLOT_END>>>` 原生块双模式解析（支持安全自编辑 `meta/meta_reflect.md`）；（4）新建 `configs/exp/main_rsi_v2.yaml`（`R=15`、`react_max_steps=5`、`repair_max_attempts=2`、`role_max_tokens.meta=6000`、`generations=12`），重建 45 项内核清单 `verify=[]`，完成 2 代真实预检 `runs/v2_smoke_g2`、完整 12 代真实实验 `runs/v2_main_rsi` 与组合回测 `runs/v2_main_rsi/portfolio`（含 `Factor-Valid` 与 `Meta-Valid`，严禁触碰 `final_test`）。
+- **改动文件**：`alphagodel/core/{dsl.py,composite.py,llm.py,mock_llm.py,MANIFEST.sha256.json}`, `alphagodel/agents/inner_loop.py`, `alphagodel/meta/meta_agent.py`, `alphagodel/runtime.py`, `genomes/v1_canonical/*`, `configs/exp/main_rsi_v2.yaml`, `scripts/{03_run_rsi.py,run_valid_portfolio.py}`, `tests/test_rsi_v2_fixes.py`, `docs/design/02_architecture.md`, `docs/handoff/HANDOFF.md`, `runs/REGISTRY.md`
+- **测试**：`pytest -q` → **192 passed, 2 failed**（15 项新增 `tests/test_rsi_v2_fixes.py` 及全部离线/Qlib/复现单测通过，0 回归；唯二失败为 `tests/test_final_test_offline.py` 既有的冻结后 `runs/FINAL_TEST.lock` 存在性检查）；`verify(MANIFEST) == []`（SHA-256 `27119003754cc5b073f96e458d3d2cea551efd0c8e21ffbd038c56b63b03d9b9`）；`v2_main_rsi` 12 代全部完成：12/12 补丁有效（0% 截断）、0 例符号误拒、23/24 非空 `MetaScorer` 评估、最终 3 因子入库（Gen 12 递归槽位 `t=3.263 > tau_12=2.229` 触发换手率安全否决）、组合指令 `no_trade == False`（`Factor-Valid` 复合 `RankIC=+0.0271 / IR=+0.1621`、`NAV=1.1412`；`Meta-Valid` 复合 `RankIC=+0.0156 / IR=+0.0926`、`NAV=0.6373`）。
+- **花费**：新增实际结算 `16.29302028` 元（`v2_smoke_g2` 624 笔 `2.35737728` 元、`v2_main_rsi` 3,445 笔 `13.93197900` 元、`v2_main_rsi/portfolio` 1 笔 `0.00366400` 元），另有 10 笔沙箱断网保守保留 `0.33709800` 元（账本净增 `16.63011828` 元）。
+- **遗留 / 下一步**：3 个入库行为反转因子毛 `RankIC` 稳健但年化换手较高（~51x），后续可在不放松门控前提下通过平滑/换手惩罚进一步提升扣费后超额收益。
+- **需要别人注意**：全程在 `feat/rsi-v2-nonempty` 分支隔离运行，`main` 分支、`freeze` 标签、`runs/w2_*`、`runs/final/` 与 `runs/FINAL_TEST.lock`（1 行）均未改动，未触碰 `final_test`。
+
+### 2026-12-10 16:48 · Antigravity · V3 低换手多机制护栏与 Top-50 / `Ours+` 验证评估
+- **做了什么**：按用户要求落实两项优化——（1）新建 `genomes/v2_low_turnover/` 与 `configs/exp/main_rsi_v3.yaml`：准入策略新增 `autocorr_1d >= 0.50` 低换手护栏与 `max_corr_lib <= 0.65`，搜索策略改为按机制均衡探索（`risk_premium`/`liquidity`/`microstructure`/`information_diffusion`/`behavioral`），研究/工程/诊断提示词强调 A 股纯多头 Top-50 与低换手设计；（2）在 `core/evaluator.py` 新增 `top_k_long_excess` / `top_k_summary`，在 `scripts/run_valid_portfolio.py` 注入 `autocorr_1d` 与 `top50_long_excess_ann_valid`，并新建 `scripts/eval_ours_plus_valid.py` 在 `Factor-Valid` 与 `Meta-Valid`（`AccessLevel.GATE`，零触碰 `final_test`）上对 `B1`、`B2`、`V2`、`V2` 低换手过滤版、`V3` 第 5 代低换手因子及对应 `Ours+` 做同口径受控对比；重建内核清单 `verify=[]`；启动 `runs/v3_main_rsi` 跑完前 4 代及第 5 代冠军臂（第 5 代候选臂时因 DeepSeek API 返回 HTTP 402 余额不足中断，完整保留缓存与检查点）。
+- **改动文件**：`alphagodel/core/{evaluator.py,MANIFEST.sha256.json}`, `genomes/v2_low_turnover/*`, `configs/exp/main_rsi_v3.yaml`, `scripts/{run_valid_portfolio.py,eval_ours_plus_valid.py}`, `tests/test_rsi_v3_optimizations.py`, `docs/design/02_architecture.md`, `docs/handoff/HANDOFF.md`, `runs/REGISTRY.md`
+- **测试**：`tests/test_rsi_v3_optimizations.py` + `tests/test_rsi_v2_fixes.py` + `tests/test_evaluator.py` + `tests/test_repro_pack.py` → **27 passed**；`verify(MANIFEST) == []`（SHA-256 `26e7f0479e6658b294daaebe8ba5323f16c497175c249b9655a935652ed0ce80`）；`runs/v3_main_rsi/ours_plus_valid_comparison.json` 零费实测证实：`Ours+ (V2低换手)` 在 `Meta-Valid`（50/5）达 `NAV=0.7458 / ExAnn=+3.34% / IR=+0.35`（超 `B1` `0.6809 / -1.15% / -0.12`），在 `Factor-Valid`（50/2）达 `NAV=1.6956 / ExAnn=+17.91% / IR=+1.87`（超 `B1` `1.5760 / +14.15% / +1.51`）；`V3` 第 5 代单因子（`autocorr=0.748`）独立 `Factor-Valid`（50/5 `ExAnn=+3.13%`、50/2 `ExAnn=+4.76%`）已超 `B2`，叠加 `Ours+` 在 `Meta-Valid` 上 `ΔRankIC=+0.0042 (t=+1.97)`、`ΔTop50=+5.42% (t=+1.83)`。
+- **花费**：`v3_main_rsi` 实结 1,454 笔 `5.38894680` 元 + HTTP 402 保守保留 5 笔 `0.21281400` 元（共 `5.60176080` 元）；`eval_ours_plus_valid.py` 0.00 元。
+- **遗留 / 下一步**：DeepSeek API 余额充值后运行 `.venv/bin/python scripts/03_run_rsi.py --config configs/exp/main_rsi_v3.yaml --run-name v3_main_rsi --task-key v3_main_rsi --resume` 即可从第 5 代无重复扣费续跑至第 12 代。
+- **需要别人注意**：`runs/FINAL_TEST.lock` 保持 1 行未动，全程零读取 `final_test`。

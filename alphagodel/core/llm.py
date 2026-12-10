@@ -166,6 +166,7 @@ class LLMClient:
         max_retries: int = 0,
         retry_backoff_s: float = 2.0,
         legacy_cache_protocol: bool = False,
+        role_max_tokens: Optional[Dict[str, int]] = None,
     ):
         self.backend = backend
         self.model = model
@@ -176,6 +177,7 @@ class LLMClient:
         self.replay = replay
         self.temperature = temperature
         self.max_tokens = int(max_tokens)
+        self.role_max_tokens: Dict[str, int] = {str(k): int(v) for k, v in (role_max_tokens or {}).items()}
         self.est_cost_per_call = est_cost_per_call
         self.thinking = thinking if thinking is not None else getattr(backend, "thinking", None)
         self.max_retries = max(0, int(max_retries))
@@ -238,19 +240,25 @@ class LLMClient:
         )
         return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
+    def max_tokens_for(self, role: str) -> int:
+        """Resolve effective max_tokens for ``role`` (falls back to global ``self.max_tokens``)."""
+        return int(self.role_max_tokens.get(role, self.max_tokens))
+
     def _lookup_cache(
         self,
         messages: List[Message],
         temp: float,
         call_tag: str,
         json_mode: bool,
+        max_tokens: Optional[int] = None,
     ) -> Tuple[str, Optional[Dict[str, Any]]]:
+        mt = self.max_tokens if max_tokens is None else int(max_tokens)
         v2_key = self.cache_key(
             self.model,
             messages,
             temp,
             call_tag,
-            max_tokens=self.max_tokens,
+            max_tokens=mt,
             json_mode=json_mode,
             thinking=self.thinking,
         )
@@ -276,21 +284,27 @@ class LLMClient:
         p = self.ledger.prices
         return (prompt_tokens_ub * p.input_cache_miss + max(0, mt) * p.output) / 1e6
 
-    def estimate_fix_retry_worst_cost(self, messages: List[Message], required_keys: Tuple[str, ...] = ()) -> float:
+    def estimate_fix_retry_worst_cost(
+        self,
+        messages: List[Message],
+        required_keys: Tuple[str, ...] = (),
+        max_tokens: Optional[int] = None,
+    ) -> float:
         """Conservative upper-bound RMB cost for a potential ``#fix`` JSON repair call."""
         if not self.ledger:
             return 0.0
+        mt = self.max_tokens if max_tokens is None else int(max_tokens)
         base_prompt_ub = estimate_prompt_tokens_upper_bound(messages, json_mode=True)
         fix_instr = (
             f"Your reply was not a valid JSON object with keys {list(required_keys)}. "
             "Return ONLY the corrected JSON object."
         )
         # Bound echoed assistant output (up to 3 UTF-8 bytes per output token) + two framing messages
-        echoed_assistant_ub = self.max_tokens * 3 + PER_MESSAGE_OVERHEAD_TOKENS + 16
+        echoed_assistant_ub = mt * 3 + PER_MESSAGE_OVERHEAD_TOKENS + 16
         fix_user_ub = len(fix_instr.encode("utf-8")) + PER_MESSAGE_OVERHEAD_TOKENS + 8
         total_fix_prompt_ub = base_prompt_ub + echoed_assistant_ub + fix_user_ub
         p = self.ledger.prices
-        return (total_fix_prompt_ub * p.input_cache_miss + self.max_tokens * p.output) / 1e6
+        return (total_fix_prompt_ub * p.input_cache_miss + mt * p.output) / 1e6
 
     # ------------------------------------------------------------------ core execution
     def _write_cache_record(
@@ -303,7 +317,9 @@ class LLMClient:
         latency_s: float,
         temp: float,
         json_mode: bool,
+        max_tokens: Optional[int] = None,
     ) -> None:
+        mt = self.max_tokens if max_tokens is None else int(max_tokens)
         rec = {
             "key": key,
             "key_version": CACHE_KEY_VERSION,
@@ -312,7 +328,7 @@ class LLMClient:
             "model": self.model,
             "request_cfg": {
                 "temperature": float(temp),
-                "max_tokens": self.max_tokens,
+                "max_tokens": mt,
                 "json_mode": bool(json_mode),
                 "thinking": self.thinking or "default",
             },
@@ -334,6 +350,7 @@ class LLMClient:
         temp: float,
         pre_reserved_id: Optional[str] = None,
         defer_settle: bool = False,
+        max_tokens: Optional[int] = None,
     ) -> Tuple[str, Usage, float, float, Optional[str]]:
         """Execute backend call(s) under unified retry and atomic budget reservation contract."""
         if self.backend is None:
@@ -341,7 +358,8 @@ class LLMClient:
                 self.ledger.release(pre_reserved_id)
             raise LLMError("no backend configured")
 
-        worst_cost = self.estimate_worst_cost(messages, max_tokens=self.max_tokens, json_mode=json_mode)
+        mt = self.max_tokens_for(role) if max_tokens is None else int(max_tokens)
+        worst_cost = self.estimate_worst_cost(messages, max_tokens=mt, json_mode=json_mode)
         res_id = pre_reserved_id
         delay = self.retry_backoff_s
 
@@ -351,7 +369,7 @@ class LLMClient:
             t0 = time.time()
             try:
                 content, usage = self.backend.complete(
-                    messages, self.model, temp, self.max_tokens, json_mode, role
+                    messages, self.model, temp, mt, json_mode, role
                 )
                 latency_s = time.time() - t0
                 self.n_calls += 1
@@ -400,9 +418,11 @@ class LLMClient:
         json_mode: bool = True,
         temperature: Optional[float] = None,
         _pre_reserved_id: Optional[str] = None,
+        max_tokens: Optional[int] = None,
     ) -> LLMResponse:
         temp = self.temperature if temperature is None else temperature
-        key, cached_rec = self._lookup_cache(messages, temp, call_tag, json_mode)
+        mt = self.max_tokens_for(role) if max_tokens is None else int(max_tokens)
+        key, cached_rec = self._lookup_cache(messages, temp, call_tag, json_mode, max_tokens=mt)
         if cached_rec is not None:
             if _pre_reserved_id and self.ledger:
                 self.ledger.release(_pre_reserved_id)
@@ -421,7 +441,7 @@ class LLMClient:
                 self.ledger.release(_pre_reserved_id)
             raise CacheMiss(
                 f"replay mode: no cached response for role={role} tag={call_tag} "
-                f"(model={self.model}, temp={temp}, max_tokens={self.max_tokens}, "
+                f"(model={self.model}, temp={temp}, max_tokens={mt}, "
                 f"thinking={self.thinking or 'default'}, json_mode={json_mode}, "
                 f"legacy_v1={self.legacy_cache_protocol})"
             )
@@ -434,8 +454,9 @@ class LLMClient:
             temp=temp,
             pre_reserved_id=_pre_reserved_id,
             defer_settle=False,
+            max_tokens=mt,
         )
-        self._write_cache_record(key, role, call_tag, content, usage, latency_s, temp, json_mode)
+        self._write_cache_record(key, role, call_tag, content, usage, latency_s, temp, json_mode, max_tokens=mt)
         self.tracer.log(
             "llm_call", role=role, tag=call_tag, cost_rmb=cost, usage=usage.__dict__, latency_s=latency_s
         )
@@ -448,13 +469,15 @@ class LLMClient:
         call_tag: str,
         required_keys: Tuple[str, ...] = (),
         temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
     ) -> Tuple[Dict[str, Any], LLMResponse]:
         """Chat and parse a JSON object; one repair retry if parsing / required keys fail."""
         temp = self.temperature if temperature is None else temperature
-        key1, cached1 = self._lookup_cache(messages, temp, call_tag, json_mode=True)
+        mt = self.max_tokens_for(role) if max_tokens is None else int(max_tokens)
+        key1, cached1 = self._lookup_cache(messages, temp, call_tag, json_mode=True, max_tokens=mt)
 
         if cached1 is not None or self.replay or not self.ledger:
-            resp = self.chat(role, messages, call_tag, json_mode=True, temperature=temp)
+            resp = self.chat(role, messages, call_tag, json_mode=True, temperature=temp, max_tokens=mt)
             obj = parse_json_object(resp.content)
             if obj is not None and all(k in obj for k in required_keys):
                 return obj, resp
@@ -468,15 +491,15 @@ class LLMClient:
                     ),
                 },
             ]
-            resp2 = self.chat(role, fix, call_tag + "#fix", json_mode=True, temperature=0.0)
+            resp2 = self.chat(role, fix, call_tag + "#fix", json_mode=True, temperature=0.0, max_tokens=mt)
             obj2 = parse_json_object(resp2.content)
             if obj2 is None or not all(k in obj2 for k in required_keys):
                 raise LLMError(f"{role}: could not obtain valid JSON (keys {required_keys})")
             return obj2, resp2
 
         # Live budgeted call: atomically reserve BOTH initial call + worst-case #fix retry up front
-        worst1 = self.estimate_worst_cost(messages, max_tokens=self.max_tokens, json_mode=True)
-        worst_fix = self.estimate_fix_retry_worst_cost(messages, required_keys=required_keys)
+        worst1 = self.estimate_worst_cost(messages, max_tokens=mt, json_mode=True)
+        worst_fix = self.estimate_fix_retry_worst_cost(messages, required_keys=required_keys, max_tokens=mt)
         res_id = self.ledger.reserve(worst1 + worst_fix, role=role, meta={"tag": call_tag, "phase": "chat_json"})
 
         content1, usage1, _, lat1, active_res = self._invoke_with_budget(
@@ -487,8 +510,9 @@ class LLMClient:
             temp=temp,
             pre_reserved_id=res_id,
             defer_settle=True,
+            max_tokens=mt,
         )
-        self._write_cache_record(key1, role, call_tag, content1, usage1, lat1, temp, json_mode=True)
+        self._write_cache_record(key1, role, call_tag, content1, usage1, lat1, temp, json_mode=True, max_tokens=mt)
         obj = parse_json_object(content1)
         if obj is not None and all(k in obj for k in required_keys):
             cost1, _ = self.ledger.settle(active_res or "", role, usage1, self.model, meta={"tag": call_tag})
@@ -509,8 +533,8 @@ class LLMClient:
             },
         ]
         fix_tag = call_tag + "#fix"
-        _, cached_fix = self._lookup_cache(fix, 0.0, fix_tag, json_mode=True)
-        next_est = None if cached_fix is not None else self.estimate_worst_cost(fix, json_mode=True)
+        _, cached_fix = self._lookup_cache(fix, 0.0, fix_tag, json_mode=True, max_tokens=mt)
+        next_est = None if cached_fix is not None else self.estimate_worst_cost(fix, max_tokens=mt, json_mode=True)
         cost1, fix_res_id = self.ledger.settle(
             active_res or "",
             role,
@@ -522,7 +546,9 @@ class LLMClient:
             next_meta={"tag": fix_tag},
         )
         self.tracer.log("llm_call", role=role, tag=call_tag, cost_rmb=cost1, usage=usage1.__dict__, latency_s=lat1)
-        resp2 = self.chat(role, fix, fix_tag, json_mode=True, temperature=0.0, _pre_reserved_id=fix_res_id)
+        resp2 = self.chat(
+            role, fix, fix_tag, json_mode=True, temperature=0.0, _pre_reserved_id=fix_res_id, max_tokens=mt
+        )
         obj2 = parse_json_object(resp2.content)
         if obj2 is None or not all(k in obj2 for k in required_keys):
             raise LLMError(f"{role}: could not obtain valid JSON (keys {required_keys})")
@@ -636,4 +662,5 @@ def build_client(
         thinking=thinking,
         max_retries=max_retries,
         legacy_cache_protocol=legacy_cache_protocol,
+        role_max_tokens=llm.get("role_max_tokens"),
     )

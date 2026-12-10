@@ -146,7 +146,8 @@ def main() -> None:
         telemetry["smoke_runs"] += 1
         return probs
 
-    seed_genome_dir = resolve_path(cfg["project"]["genomes_dir"]) / "v0"
+    seed_genome_name = str(cfg.get("outer", {}).get("seed_genome") or cfg.get("project", {}).get("seed_genome") or "v0")
+    seed_genome_dir = resolve_path(cfg["project"]["genomes_dir"]) / seed_genome_name
     ck = rt.run_dir / "checkpoint.json"
     saved = json.loads(ck.read_text(encoding="utf-8")) if args.resume and ck.is_file() else None
     if args.resume and args.seed_library and saved is None:
@@ -187,7 +188,7 @@ def main() -> None:
         meta_agent=MetaAgent(rt.llm, rt.tracer),
         inner_factory=make_inner_factory(rt, evaluator, _timed_ctx_factory),
         scorer=_timed_scorer,
-        archive=Archive(archive_dir),
+        archive=Archive(archive_dir, seed_version=seed_genome_dir.name),
         seed_genome_dir=seed_genome_dir,
         out_dir=rt.run_dir,
         tracer=rt.tracer,

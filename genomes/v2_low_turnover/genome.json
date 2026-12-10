@@ -1,0 +1,7 @@
+{
+  "version": "v2_low_turnover",
+  "parent": "v1_canonical",
+  "slot_changed": null,
+  "generation": 0,
+  "note": "v2 seed genome: low-turnover autocorr>=0.50 guardrail, multi-mechanism diversity rotation, and Top-50 long-only focus"
+}

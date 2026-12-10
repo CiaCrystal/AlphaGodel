@@ -246,3 +246,124 @@ def subtree_similarity(a: str, b: str) -> float:
 
 def max_subtree_similarity(expr: str, others: List[str]) -> float:
     return max([subtree_similarity(expr, o) for o in others] or [0.0])
+
+
+# ------------------------------------------------------------------ pure AST polarity helpers (zero data access)
+def _positive_const_node(v: float) -> ast.AST:
+    av = abs(v)
+    return ast.Constant(value=int(av) if av == int(av) else av)
+
+
+def _extract_top_level_negation(node: ast.AST) -> Tuple[bool, ast.AST]:
+    """Inspect only the top-level unary/multiplicative spine to detect & strip explicit negation.
+
+    Never reads market data and never crosses ``Add`` / ``Sub`` (except ``0 - expr``) or non-Mul/Div calls.
+    Returns ``(is_negated, stripped_node)``.
+    """
+    if isinstance(node, ast.Expression):
+        return _extract_top_level_negation(node.body)
+    if isinstance(node, ast.UnaryOp):
+        if isinstance(node.op, ast.UAdd):
+            return _extract_top_level_negation(node.operand)
+        if isinstance(node.op, ast.USub) and _const_value(node) is None:
+            neg, inner = _extract_top_level_negation(node.operand)
+            return (not neg), inner
+        return False, node
+    if isinstance(node, ast.BinOp):
+        if isinstance(node.op, ast.Sub) and _const_value(node.left) == 0.0:
+            neg_r, inner_r = _extract_top_level_negation(node.right)
+            return (not neg_r), inner_r
+        if isinstance(node.op, (ast.Mult, ast.Div)):
+            is_mult = isinstance(node.op, ast.Mult)
+            lv = _const_value(node.left)
+            rv = _const_value(node.right)
+            if lv is not None and lv < 0:
+                neg_r, inner_r = _extract_top_level_negation(node.right)
+                if is_mult and lv == -1.0:
+                    return (not neg_r), inner_r
+                new_node = ast.BinOp(left=_positive_const_node(lv), op=node.op, right=inner_r)
+                return (not neg_r), new_node
+            if rv is not None and rv < 0:
+                neg_l, inner_l = _extract_top_level_negation(node.left)
+                if rv == -1.0:
+                    return (not neg_l), inner_l
+                new_node = ast.BinOp(left=inner_l, op=node.op, right=_positive_const_node(rv))
+                return (not neg_l), new_node
+            neg_l, inner_l = _extract_top_level_negation(node.left)
+            neg_r, inner_r = _extract_top_level_negation(node.right)
+            if neg_l or neg_r:
+                return (neg_l ^ neg_r), ast.BinOp(left=inner_l, op=node.op, right=inner_r)
+            return False, node
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in ("Mul", "Div")
+        and len(node.args) == 2
+        and not node.keywords
+    ):
+        is_mult = node.func.id == "Mul"
+        left, right = node.args
+        lv, rv = _const_value(left), _const_value(right)
+        if lv is not None and lv < 0:
+            neg_r, inner_r = _extract_top_level_negation(right)
+            if is_mult and lv == -1.0:
+                return (not neg_r), inner_r
+            return (not neg_r), ast.Call(func=node.func, args=[_positive_const_node(lv), inner_r], keywords=[])
+        if rv is not None and rv < 0:
+            neg_l, inner_l = _extract_top_level_negation(left)
+            if rv == -1.0:
+                return (not neg_l), inner_l
+            return (not neg_l), ast.Call(func=node.func, args=[inner_l, _positive_const_node(rv)], keywords=[])
+        neg_l, inner_l = _extract_top_level_negation(left)
+        neg_r, inner_r = _extract_top_level_negation(right)
+        if neg_l or neg_r:
+            return (neg_l ^ neg_r), ast.Call(func=node.func, args=[inner_l, inner_r], keywords=[])
+        return False, node
+    return False, node
+
+
+def has_top_level_negation(expr: str) -> bool:
+    """Return True iff the expression carries a net explicit top-level negation (pure AST check)."""
+    s = (expr or "").strip()
+    if not s:
+        return False
+    try:
+        tree = ast.parse(_to_python(s), mode="eval")
+    except SyntaxError:
+        return False
+    neg, _ = _extract_top_level_negation(tree)
+    return bool(neg)
+
+
+def strip_top_level_negation(expr: str) -> str:
+    """Remove explicit top-level negation from a Qlib expression (pure AST rewrite)."""
+    s = (expr or "").strip()
+    if not s:
+        return s
+    try:
+        tree = ast.parse(_to_python(s), mode="eval")
+    except SyntaxError:
+        return s
+    neg, inner = _extract_top_level_negation(tree)
+    if not neg:
+        return s
+    return _to_qlib(ast.unparse(inner))
+
+
+def wrap_top_level_negation(expr: str) -> str:
+    """Toggle top-level negation cleanly using Qlib-safe ``-1 * (...)`` (or strip if already negated)."""
+    s = (expr or "").strip()
+    if not s:
+        return s
+    if has_top_level_negation(s):
+        return strip_top_level_negation(s)
+    return f"-1 * ({s})"
+
+
+def align_expected_sign(expr: str, expected_sign: int) -> int:
+    """Pure static polarity alignment: if expected_sign == -1 and expr already has top-level negation,
+    normalize expected_sign to canonical +1 (eliminating double-negation collision without touching data)."""
+    sign = 1 if int(expected_sign) >= 0 else -1
+    if sign == -1 and has_top_level_negation(expr):
+        return 1
+    return sign
