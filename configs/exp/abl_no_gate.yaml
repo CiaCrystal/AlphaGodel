@@ -1,0 +1,9 @@
+inherit: ../base.yaml
+experiment:
+  name: abl_no_gate
+  budget_key: abl_no_gate
+  description: "Replace the statistical threshold with a positive mean RankIC difference"
+gate:
+  enabled: false
+outer:
+  generations: 8

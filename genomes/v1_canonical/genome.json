@@ -1,0 +1,7 @@
+{
+  "version": "v1_canonical",
+  "parent": "v0",
+  "slot_changed": null,
+  "generation": 0,
+  "note": "v1 seed genome: canonical +1 positive-selection polarity contract and delimiter-block Meta-Agent protocol"
+}

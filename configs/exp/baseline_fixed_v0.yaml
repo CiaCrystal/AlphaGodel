@@ -1,0 +1,7 @@
+inherit: ../base.yaml
+experiment:
+  name: baseline_fixed_v0
+  budget_key: baseline_fixed_v0
+  description: "Research factors with the fixed baseline genome"
+  mode: inner_only
+  total_rounds: 100000  # upper bound for budget-limited research

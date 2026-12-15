@@ -1,0 +1,5 @@
+inherit: ../base.yaml
+experiment:
+  name: main_rsi
+  budget_key: main_rsi
+  description: "Run the paired outer loop with the baseline genome"

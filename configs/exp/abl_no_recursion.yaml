@@ -1,0 +1,8 @@
+inherit: ../base.yaml
+experiment:
+  name: abl_no_recursion
+  budget_key: abl_no_recursion
+  description: "Keep meta slots fixed while evolving inner-loop policies and prompts"
+outer:
+  allow_recursion: false
+  generations: 4

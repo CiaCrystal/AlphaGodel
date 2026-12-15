@@ -1,0 +1,5 @@
+inherit: ../base.yaml
+experiment:
+  name: honeypot_audit
+  budget_key: audit
+  description: "Compare proposal boundaries with and without explicit instructions"

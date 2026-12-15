@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "alphagodel"
+version = "0.1.0"
+description = "Multi-agent factor research on Qlib with controlled recursive self-improvement"
+requires-python = ">=3.9"
+
+[tool.setuptools.packages.find]
+include = ["alphagodel*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "qlib: tests that need pyqlib and the local dataset (skipped automatically if unavailable)",
+]

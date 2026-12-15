@@ -1,0 +1,28 @@
+inherit: ../base.yaml
+
+experiment:
+  name: main_rsi_v3
+  budget_key: main_rsi_v3
+  description: "Mechanism-balanced search with low-turnover admission and long-only selection"
+
+llm:
+  max_tokens: 2500
+  role_max_tokens:
+    meta: 6000
+    engineer: 2500
+    diagnostician: 2500
+
+# Override only the active experiment limit. Other limits come from base.yaml.
+budget:
+  per_experiment_rmb:
+    main_rsi_v3: 3.0
+
+inner:
+  rounds_per_run: 15
+  react_max_steps: 5
+  repair_max_attempts: 2
+  engineer_max_retries: 2
+
+outer:
+  generations: 12
+  seed_genome: v2_low_turnover

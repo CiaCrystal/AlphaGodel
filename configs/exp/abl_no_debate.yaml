@@ -1,0 +1,9 @@
+inherit: ../base.yaml
+experiment:
+  name: abl_no_debate
+  budget_key: abl_no_debate
+  description: "Send research hypotheses straight to the engineer without debate"
+  mode: inner_only
+  total_rounds: 40
+inner:
+  enable_debate: false
